@@ -1,0 +1,2339 @@
+/* ============================================================================
+   미아북스 AI 책 편집기 v2 — js/app.js
+   화면 조작 전부. AI는 js/aiClient.js 한 곳을 통해서만 부릅니다.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var AI = window.AIClient;
+
+  /* ------------------------------------------------------------- 도우미 */
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function on(el, ev, fn) { if (el) el.addEventListener(ev, fn); }
+  function byId(id) { return document.getElementById(id); }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+    });
+  }
+
+  function num(v, d) {
+    var n = parseFloat(v);
+    return isFinite(n) ? n : d;
+  }
+
+  function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
+
+  function uid() { return 'x' + Math.random().toString(36).slice(2, 9); }
+
+  function debounce(fn, ms) {
+    var t = null;
+    return function () {
+      var args = arguments, self = this;
+      clearTimeout(t);
+      t = setTimeout(function () { fn.apply(self, args); }, ms);
+    };
+  }
+
+  var toastTimer = null;
+  function toast(msg, isErr) {
+    var t = byId('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.toggle('err', !!isErr);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, isErr ? 5200 : 2600);
+  }
+
+  function copyText(text, okMsg) {
+    var done = function (ok) {
+      if (ok) toast(okMsg || '복사했어요');
+      else toast('복사가 안 됐어요. 글자를 길게 눌러 직접 복사해 주세요.', true);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { fallbackCopy(text, done); });
+      return;
+    }
+    fallbackCopy(text, done);
+  }
+
+  function fallbackCopy(text, cb) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '-1000px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    cb(ok);
+  }
+
+  function download(filename, content, mime) {
+    var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(url);
+      if (a.parentNode) a.parentNode.removeChild(a);
+    }, 1200);
+  }
+
+  function safeFileName(extra) {
+    var base = (state.plan.title || '미아북스_원고').replace(/[\\/:*?"<>|\n\r\t]/g, '_').replace(/\s+/g, ' ').trim();
+    if (base.length > 48) base = base.slice(0, 48);
+    return base + (extra || '');
+  }
+
+  function setBusy(btn, busy, busyLabel) {
+    if (!btn) return;
+    if (busy) {
+      if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spin" aria-hidden="true"></span>' + esc(busyLabel || '처리 중');
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.origHtml) {
+        btn.innerHTML = btn.dataset.origHtml;
+        delete btn.dataset.origHtml;
+      }
+    }
+  }
+
+  function setHint(el, msg, kind) {
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = kind === 'err' ? 'var(--bad)' : (kind === 'ok' ? 'var(--ok)' : '');
+  }
+
+  /* ------------------------------------------------------------- 저장소 */
+
+  var PROJECT_KEY = 'miabooks_editor_v2_project';
+  var TAB_KEY = 'miabooks_editor_v2_tab';
+
+  function blankState() {
+    return {
+      plan: {
+        title: '', sub: '', author: '', publisher: '미아북스',
+        genre: '실용서', tone: '친근한 구어체', chapters: 6,
+        reader: '', targetPages: 160, keywords: '', note: ''
+      },
+      outline: [],
+      outlineSource: '',
+      manuscript: '',
+      layout: {
+        preset: 'A5', paper: '0.125', pages: 160, bleed: 3,
+        fontSize: 10.5, lineH: 1.75,
+        mIn: 20, mOut: 15, mTop: 18, mBot: 18,
+        coverColor: '#1E4D6B', backText: ''
+      },
+      colophon: { date: '', price: '', isbnP: '', isbnE: '', reg: '', email: '' },
+      checklist: {},
+      suggestions: []
+    };
+  }
+
+  var state = blankState();
+  var meta = { aiVerified: false };
+
+  function todayISO() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  var saveBadgeTimer = null;
+  function markSaved() {
+    var el = byId('saveBadge');
+    if (!el) return;
+    var d = new Date();
+    el.textContent = '자동 저장 ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    clearTimeout(saveBadgeTimer);
+    saveBadgeTimer = setTimeout(function () { }, 1000);
+  }
+
+  var persistProject = debounce(function () {
+    try {
+      var payload = serializeProject();
+      localStorage.setItem(PROJECT_KEY, JSON.stringify(payload));
+      markSaved();
+    } catch (e) { /* 저장 공간이 없으면 조용히 넘어감 */ }
+  }, 400);
+
+  function save(immediate) {
+    if (immediate) {
+      try { localStorage.setItem(PROJECT_KEY, JSON.stringify(serializeProject())); markSaved(); } catch (e) {}
+      return;
+    }
+    persistProject();
+  }
+
+  function serializeProject() {
+    return {
+      tool: 'miabooks-editor-v2',
+      version: 2,
+      savedAt: new Date().toISOString(),
+      plan: state.plan,
+      outline: state.outline,
+      outlineSource: state.outlineSource,
+      manuscript: state.manuscript,
+      layout: state.layout,
+      colophon: state.colophon,
+      checklist: state.checklist
+    };
+  }
+
+  function applyProject(data) {
+    if (!data || typeof data !== 'object') throw new Error('프로젝트 파일을 읽을 수 없어요.');
+    if (data.tool && data.tool !== 'miabooks-editor-v2') throw new Error('이 편집기에서 만든 파일이 아니에요.');
+
+    var base = blankState();
+    var plan = Object.assign(base.plan, data.plan || {});
+    var layout = Object.assign(base.layout, data.layout || {});
+    var colophon = Object.assign(base.colophon, data.colophon || {});
+
+    state.plan = plan;
+    state.layout = layout;
+    state.colophon = colophon;
+    state.outline = Array.isArray(data.outline) ? data.outline.map(normalizeChapter) : [];
+    state.outlineSource = typeof data.outlineSource === 'string' ? data.outlineSource : (state.outline.length ? 'file' : '');
+    state.manuscript = typeof data.manuscript === 'string' ? data.manuscript : '';
+    state.checklist = (data.checklist && typeof data.checklist === 'object') ? data.checklist : {};
+    state.suggestions = [];
+  }
+
+  function restoreProject() {
+    var raw = null;
+    try { raw = localStorage.getItem(PROJECT_KEY); } catch (e) { raw = null; }
+    if (!raw) return false;
+    try {
+      var data = JSON.parse(raw);
+      applyProject(data);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------- 탭 */
+
+  function switchTab(name) {
+    var tab = document.querySelector('.tab[data-tab="' + name + '"]');
+    if (!tab) return;
+    $all('.tab').forEach(function (b) {
+      var active = b === tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    $all('.panel').forEach(function (p) {
+      p.classList.toggle('active', p.id === 'panel-' + name);
+    });
+    try { sessionStorage.setItem(TAB_KEY, name); } catch (e) {}
+    if (name === 'layout') { renderCover(); }
+    if (name === 'export') { updateExportStats(); }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ------------------------------------------------------------- AI 상태 UI */
+
+  function renderAIStatus() {
+    var summary = AI.getSummary();
+    var el = byId('aiStatusBtn');
+    var label = byId('aiStatusLabel');
+    if (!el || !label) return;
+    if (!summary.hasKey) {
+      el.classList.remove('ok');
+      label.textContent = 'AI 연결 안 됨 · 샘플 모드';
+      el.title = '눌러서 AI 키를 넣으면 실제 교정·초안이 됩니다';
+    } else {
+      el.classList.add('ok');
+      label.textContent = (meta.aiVerified ? 'AI 연결됨 · ' : 'AI 키 저장됨 · ') + summary.providerLabel;
+      el.title = summary.providerLabel + ' · ' + summary.model + ' · ' + summary.maskedKey;
+    }
+    var cnt = byId('aiCallCount');
+    if (cnt) cnt.textContent = String(AI.getCallCount());
+  }
+
+  /* ------------------------------------------------------------- AI 설정 모달 */
+
+  function fillProviderSelect() {
+    var sel = byId('aiProvider');
+    if (!sel) return;
+    sel.innerHTML = Object.keys(AI.PROVIDERS).map(function (k) {
+      var p = AI.PROVIDERS[k];
+      return '<option value="' + k + '">' + esc(p.label) + '</option>';
+    }).join('');
+  }
+
+  function fillModelSelect(providerId) {
+    var sel = byId('aiModel');
+    if (!sel) return;
+    var prov = AI.getProvider(providerId);
+    var cfg = AI.getConfig();
+    sel.innerHTML = prov.models.map(function (m) {
+      return '<option value="' + esc(m.id) + '">' + esc(m.label) + '</option>';
+    }).join('');
+    var wanted = (providerId === cfg.provider && cfg.model) ? cfg.model : prov.models[0].id;
+    var exists = prov.models.some(function (m) { return m.id === wanted; });
+    sel.value = exists ? wanted : prov.models[0].id;
+  }
+
+  function syncModalFromConfig() {
+    var cfg = AI.getConfig();
+    fillProviderSelect();
+    byId('aiProvider').value = cfg.provider;
+    fillModelSelect(cfg.provider);
+    byId('aiModel').value = cfg.model;
+    byId('aiKey').value = (cfg.keys && cfg.keys[cfg.provider]) || '';
+    byId('aiKey').type = 'password';
+    byId('btnToggleKey').textContent = '보기';
+    byId('btnToggleKey').setAttribute('aria-pressed', 'false');
+    byId('aiKey').placeholder = AI.getProvider(cfg.provider).keyHint;
+    updateGuideVisibility(cfg.provider);
+    var result = byId('aiTestResult');
+    result.className = 'test-result hidden';
+    result.textContent = '';
+    renderAIStatus();
+  }
+
+  function updateGuideVisibility(providerId) {
+    byId('geminiGuide').hidden = providerId !== 'gemini';
+    byId('openaiGuide').hidden = providerId !== 'openai';
+    byId('anthropicGuide').hidden = providerId !== 'anthropic';
+  }
+
+  var lastFocused = null;
+
+  function openAIModal() {
+    lastFocused = document.activeElement;
+    syncModalFromConfig();
+    var modal = byId('aiModal');
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    setTimeout(function () { byId('aiKey').focus(); }, 40);
+  }
+
+  function closeAIModal() {
+    var modal = byId('aiModal');
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
+  }
+
+  function showTestResult(kind, text) {
+    var el = byId('aiTestResult');
+    el.className = 'test-result ' + kind;
+    el.textContent = text;
+  }
+
+  function handleProviderChange() {
+    var p = byId('aiProvider').value;
+    AI.setProvider(p);
+    fillModelSelect(p);
+    byId('aiKey').value = (AI.getConfig().keys || {})[p] || '';
+    byId('aiKey').placeholder = AI.getProvider(p).keyHint;
+    updateGuideVisibility(p);
+    var result = byId('aiTestResult');
+    result.className = 'test-result hidden';
+    result.textContent = '';
+  }
+
+  function saveKeyFromModal() {
+    var p = byId('aiProvider').value;
+    var m = byId('aiModel').value;
+    var key = byId('aiKey').value.trim();
+    AI.setProvider(p);
+    AI.setModel(m);
+    AI.saveKey(key);
+    meta.aiVerified = false;
+    renderAIStatus();
+    if (!key) {
+      toast('키를 비웠어요. 샘플 모드로 돌아갑니다.', true);
+      return;
+    }
+    toast('키를 이 브라우저에만 저장했어요. [연결 테스트]로 확인해 보세요.');
+  }
+
+  async function testKey() {
+    var btn = byId('btnTestKey');
+    var p = byId('aiProvider').value;
+    var m = byId('aiModel').value;
+    var key = byId('aiKey').value.trim();
+    AI.setProvider(p);
+    AI.setModel(m);
+    if (key) AI.saveKey(key);
+
+    if (!AI.hasKey()) {
+      showTestResult('bad', '키가 비어 있어요. 위 칸에 API 키를 붙여 넣어 주세요.');
+      return;
+    }
+
+    setBusy(btn, true, '확인 중');
+    showTestResult('wait', '연결을 확인하고 있어요…');
+    try {
+      var res = await AI.testConnection();
+      meta.aiVerified = true;
+      showTestResult('ok', '연결됐어요! ' + res.provider + ' · ' + res.model + ' (약 ' + Math.max(1, Math.round(res.ms / 100) / 10) + '초)');
+      toast('AI 연결 확인 완료!');
+      renderAIStatus();
+    } catch (e) {
+      meta.aiVerified = false;
+      showTestResult('bad', AI.friendlyMessage(e));
+      renderAIStatus();
+    } finally {
+      setBusy(btn, false);
+      var cnt = byId('aiCallCount');
+      if (cnt) cnt.textContent = String(AI.getCallCount());
+    }
+  }
+
+  function deleteKeyFromModal() {
+    AI.clearKey();
+    byId('aiKey').value = '';
+    meta.aiVerified = false;
+    var result = byId('aiTestResult');
+    result.className = 'test-result hidden';
+    result.textContent = '';
+    renderAIStatus();
+    toast('저장된 키를 지웠어요');
+  }
+
+  /* ------------------------------------------------------------- 1번 · 기획 */
+
+  var PLAN_FIELDS = {
+    f_title: 'title', f_sub: 'sub', f_author: 'author', f_publisher: 'publisher',
+    f_genre: 'genre', f_tone: 'tone', f_chapters: 'chapters', f_reader: 'reader',
+    f_targetPages: 'targetPages', f_keywords: 'keywords', f_note: 'note'
+  };
+
+  var LAYOUT_FIELDS = {
+    l_preset: 'preset', l_paper: 'paper', l_pages: 'pages', l_bleed: 'bleed',
+    l_fontSize: 'fontSize', l_lineH: 'lineH', l_mIn: 'mIn', l_mOut: 'mOut',
+    l_mTop: 'mTop', l_mBot: 'mBot'
+  };
+
+  var COLOPHON_FIELDS = {
+    k_date: 'date', k_price: 'price', k_isbnP: 'isbnP', k_isbnE: 'isbnE', k_reg: 'reg', k_email: 'email'
+  };
+
+  function readPlan() {
+    var p = state.plan;
+    p.title = byId('f_title').value.trim();
+    p.sub = byId('f_sub').value.trim();
+    p.author = byId('f_author').value.trim();
+    p.publisher = byId('f_publisher').value.trim();
+    p.genre = byId('f_genre').value;
+    p.tone = byId('f_tone').value;
+    p.chapters = clamp(Math.round(num(byId('f_chapters').value, 6)), 2, 20);
+    p.reader = byId('f_reader').value.trim();
+    p.targetPages = clamp(Math.round(num(byId('f_targetPages').value, 160)), 20, 800);
+    p.keywords = byId('f_keywords').value.trim();
+    p.note = byId('f_note').value.trim();
+    return p;
+  }
+
+  function readLayout() {
+    var l = state.layout;
+    l.preset = byId('l_preset').value;
+    l.paper = byId('l_paper').value;
+    l.pages = clamp(Math.round(num(byId('l_pages').value, 160)), 20, 900);
+    l.bleed = clamp(Math.round(num(byId('l_bleed').value, 3)), 0, 10);
+    l.fontSize = clamp(num(byId('l_fontSize').value, 10.5), 8, 14);
+    l.lineH = clamp(num(byId('l_lineH').value, 1.75), 1.2, 2.4);
+    l.mIn = clamp(Math.round(num(byId('l_mIn').value, 20)), 5, 50);
+    l.mOut = clamp(Math.round(num(byId('l_mOut').value, 15)), 5, 50);
+    l.mTop = clamp(Math.round(num(byId('l_mTop').value, 18)), 5, 50);
+    l.mBot = clamp(Math.round(num(byId('l_mBot').value, 18)), 5, 50);
+    return l;
+  }
+
+  function readColophon() {
+    var c = state.colophon;
+    c.date = byId('k_date').value;
+    c.price = byId('k_price').value.trim();
+    c.isbnP = byId('k_isbnP').value.trim();
+    c.isbnE = byId('k_isbnE').value.trim();
+    c.reg = byId('k_reg').value.trim();
+    c.email = byId('k_email').value.trim();
+    return c;
+  }
+
+  function fillFormFromState() {
+    Object.keys(PLAN_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (el) el.value = state.plan[PLAN_FIELDS[id]];
+    });
+    Object.keys(LAYOUT_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (el) el.value = state.layout[LAYOUT_FIELDS[id]];
+    });
+    Object.keys(COLOPHON_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (el) el.value = state.colophon[COLOPHON_FIELDS[id]];
+    });
+    byId('f_manuscript').value = state.manuscript;
+    byId('c_backText').value = state.layout.backText || '';
+    $all('#swatches .swatch').forEach(function (sw) {
+      sw.classList.toggle('active', sw.dataset.c === state.layout.coverColor);
+    });
+  }
+
+  /* ------------------------------------------------------------- 목차 */
+
+  function normalizeChapter(raw, idx) {
+    var ch = raw && typeof raw === 'object' ? raw : { title: String(raw || '') };
+    var sections = Array.isArray(ch.sections) ? ch.sections : [];
+    return {
+      id: ch.id || uid(),
+      title: String(ch.title || (idx != null ? (idx + 1) + '장' : '')).replace(/^\s*\d+[.)]\s*/, '').trim(),
+      summary: String(ch.summary || ''),
+      sections: sections.map(function (s) {
+        var t = (s && typeof s === 'object') ? (s.title || s.name || '') : s;
+        return { id: uid(), title: String(t || '').replace(/^\s*\d+(\.\d+)*[.)]?\s*/, '').trim() };
+      }).filter(function (s) { return s.title; }),
+      drafted: !!ch.drafted,
+      status: ch.status === 'working' ? '' : (ch.status || ''),
+      error: ''
+    };
+  }
+
+  function renderChapters() {
+    var list = byId('chapterList');
+    var tools = byId('outlineTools');
+    var badge = byId('outlineBadge');
+
+    if (!state.outline.length) {
+      list.innerHTML = '<div class="empty-box" id="chapterEmpty">아직 목차가 없어요.<br>[AI 목차 자동 생성]을 누르면 장·절 목차가 여기에 생겨요.</div>';
+      tools.classList.add('hidden');
+      badge.textContent = '아직 없음';
+      badge.className = 'badge';
+      return;
+    }
+
+    tools.classList.remove('hidden');
+
+    if (state.outlineSource === 'ai') {
+      badge.textContent = 'AI 목차 · ' + state.outline.length + '장';
+      badge.className = 'badge brand';
+    } else if (state.outlineSource === 'sample') {
+      badge.textContent = '샘플 목차 · ' + state.outline.length + '장';
+      badge.className = 'badge warn';
+    } else {
+      badge.textContent = state.outline.length + '장';
+      badge.className = 'badge';
+    }
+
+    var html = state.outline.map(function (ch, i) {
+      var secHtml = ch.sections.map(function (s, si) {
+        return '<div class="section-row">' +
+          '<span class="section-bullet">' + (i + 1) + '.' + (si + 1) + '</span>' +
+          '<input class="section-title" type="text" data-idx="' + i + '" data-sidx="' + si + '"' +
+          ' value="' + esc(s.title) + '" placeholder="절 제목" aria-label="' + (i + 1) + '장 ' + (si + 1) + '절 제목">' +
+          '<button type="button" class="icon-btn mini" data-act="delsec" data-idx="' + i + '" data-sidx="' + si + '" title="이 절 지우기" aria-label="이 절 지우기">✕</button>' +
+          '</div>';
+      }).join('');
+
+      var statusText = '';
+      var statusCls = '';
+      if (ch.status === 'working') { statusText = 'AI가 쓰고 있어요…'; statusCls = ''; }
+      else if (ch.status === 'error') { statusText = ch.error || '초안을 쓰지 못했어요'; statusCls = 'err'; }
+      else if (ch.drafted) { statusText = '2번 원고에 들어감'; statusCls = 'ok'; }
+      else { statusText = '아직 초안 없음'; }
+
+      var gotoBtn = ch.drafted
+        ? '<button type="button" class="btn xs ghost" data-act="goto" data-idx="' + i + '">2번에서 보기</button>'
+        : '';
+
+      return '<div class="chapter' + (ch.drafted ? ' drafted' : '') + (ch.status === 'working' ? ' working' : '') + '" data-idx="' + i + '">' +
+        '<div class="chapter-head">' +
+          '<span class="chapter-no">' + (i + 1) + '</span>' +
+          '<input class="chapter-title" type="text" data-idx="' + i + '" value="' + esc(ch.title) + '"' +
+          ' placeholder="' + (i + 1) + '장 제목" aria-label="' + (i + 1) + '장 제목">' +
+          '<button type="button" class="icon-btn mini" data-act="del" data-idx="' + i + '" title="이 장 지우기" aria-label="이 장 지우기">✕</button>' +
+        '</div>' +
+        '<div class="section-list">' + secHtml +
+          '<button type="button" class="btn xs ghost" data-act="addsec" data-idx="' + i + '" style="align-self:flex-start;margin-top:2px;">+ 절 추가</button>' +
+        '</div>' +
+        '<div class="chapter-foot">' +
+          '<button type="button" class="btn sm primary" data-act="draft" data-idx="' + i + '"' + (ch.status === 'working' ? ' disabled' : '') + '>' +
+            (ch.status === 'working' ? '<span class="spin" aria-hidden="true"></span>쓰는 중' : (ch.drafted ? '다시 쓰기' : 'AI 초안 바로 쓰기')) +
+          '</button>' +
+          gotoBtn +
+          '<span class="chapter-status ' + statusCls + '">' + esc(statusText) + '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    list.innerHTML = html;
+  }
+
+  function applyOutline(chapters, source) {
+    state.outline = chapters.map(normalizeChapter);
+    state.outlineSource = source || 'ai';
+    renderChapters();
+    updateCoverTitles();
+    save();
+    if (state.outline.length) {
+      toast((source === 'sample' ? '샘플 목차 ' : 'AI 목차 ') + state.outline.length + '장을 만들었어요');
+    }
+  }
+
+  function outlinePrompt(plan) {
+    return [
+      '아래 책 기획에 맞춰 목차를 설계해 주세요.',
+      '',
+      '- 책 제목: ' + (plan.title || '(미정)'),
+      '- 부제: ' + (plan.sub || '(없음)'),
+      '- 장르: ' + plan.genre,
+      '- 문체: ' + plan.tone,
+      '- 핵심 독자: ' + (plan.reader || '(미정)'),
+      '- 본문 장 수: ' + plan.chapters + '장',
+      '- 목표 쪽수: 약 ' + plan.targetPages + '쪽',
+      '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
+      plan.note ? '- 참고 메모:\n' + plan.note.slice(0, 1500) : '',
+      '',
+      '[규칙]',
+      '1. 본문 장 ' + plan.chapters + '개만 만드세요. 프롤로그·에필로그는 넣지 마세요.',
+      '2. 장마다 절을 2~4개 넣으세요.',
+      '3. 장 제목은 12자 안팎, 절 제목은 18자 안팎으로 짧고 구체적으로 쓰세요.',
+      '4. 제목 앞에 번호(1., 2.)를 붙이지 마세요. 번호는 앱이 붙입니다.',
+      '5. 같은 말을 반복하지 말고, 실제로 쓸 수 있는 내용만 담으세요.',
+      '6. 독자가 이 목차만 봐도 책의 흐름을 알 수 있게 순서를 잡으세요.',
+      '',
+      '[출력] 아래 JSON 형식만, 설명 없이 출력하세요.',
+      '{"chapters":[{"title":"장 제목","summary":"이 장에서 다루는 내용 한 줄","sections":["절 제목","절 제목"]}]}'
+    ].filter(Boolean).join('\n');
+  }
+
+  var OUTLINE_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 기획 편집자입니다. 책 기획을 받아 실제로 쓸 수 있는 목차를 설계하고, 요청한 JSON만 출력합니다.';
+
+  async function generateOutline() {
+    var plan = readPlan();
+    if (!plan.title) {
+      toast('책 제목을 먼저 넣어 주세요', true);
+      byId('f_title').focus();
+      return;
+    }
+    var btn = byId('btnGenOutline');
+
+    if (!AI.hasKey()) {
+      applyOutline(SAMPLE_OUTLINE, 'sample');
+      fillPlanIfEmpty(plan);
+      if (!byId('f_manuscript').value.trim()) {
+        byId('f_manuscript').value = SAMPLE_MANUSCRIPT;
+        updateManuscriptViews();
+      }
+      setHint(byId('outlineHint'), '지금은 샘플 목차예요. 실제 AI가 만든 목차를 쓰려면 오른쪽 위 [AI 연결 설정]에서 무료 Gemini 키를 넣어 주세요.', 'err');
+      return;
+    }
+
+    setBusy(btn, true, '목차 만드는 중');
+    setHint(byId('outlineHint'), 'AI가 기획을 읽고 목차를 만들고 있어요…');
+    try {
+      var res = await AI.generate({
+        system: OUTLINE_SYSTEM,
+        prompt: outlinePrompt(plan),
+        json: true,
+        maxTokens: 2600,
+        temperature: 0.7
+      });
+      var data = parseJsonLoose(res.text);
+      var chapters = extractChapters(data);
+      if (!chapters.length) {
+        throw AI.AIError('parse', AI.MESSAGES.parse, '장을 찾지 못함');
+      }
+      chapters = chapters.slice(0, 20);
+      applyOutline(chapters, 'ai');
+      setHint(byId('outlineHint'), '마음에 안 드는 제목은 그 자리에서 고쳐 쓰세요. 장마다 [AI 초안 바로 쓰기]를 누르면 2번 원고로 들어가요.', 'ok');
+    } catch (e) {
+      setHint(byId('outlineHint'), '목차를 만들지 못했어요: ' + AI.friendlyMessage(e), 'err');
+      handleAIError(e);
+    } finally {
+      setBusy(btn, false);
+      renderAIStatus();
+    }
+  }
+
+  function extractChapters(data) {
+    var arr = null;
+    if (Array.isArray(data)) arr = data;
+    else if (data && Array.isArray(data.chapters)) arr = data.chapters;
+    else if (data && Array.isArray(data.outline)) arr = data.outline;
+    else if (data && Array.isArray(data.result)) arr = data.result;
+    else if (data && data.chapters && typeof data.chapters === 'object') {
+      arr = Object.keys(data.chapters).map(function (k) { return data.chapters[k]; });
+    }
+    if (!arr) return [];
+    return arr.filter(function (c) { return c && (typeof c === 'string' || c.title || c.name); })
+      .map(function (c, i) { return normalizeChapter(c, i); })
+      .filter(function (c) { return c.title; });
+  }
+
+  function fillPlanIfEmpty(plan) {
+    if (!plan.author) byId('f_author').value = '유서진';
+    if (!plan.reader) byId('f_reader').value = 'AI가 처음인 4060세대와 1인 사업자';
+    if (!plan.keywords) byId('f_keywords').value = '스마트폰 사진 정리, 병원·여행 예약, 정부 지원사업 찾기, 내 경험으로 책 쓰기';
+    if (!plan.sub) byId('f_sub').value = '오늘 배워 바로 쓰는 생활 속 AI';
+    readPlan();
+    save();
+  }
+
+  function addChapter() {
+    if (!state.outline.length) state.outlineSource = state.outlineSource || 'file';
+    state.outline.push(normalizeChapter({ title: '', sections: [{ title: '' }, { title: '' }] }, state.outline.length));
+    renderChapters();
+    save();
+    var inputs = $all('#chapterList .chapter-title');
+    var last = inputs[inputs.length - 1];
+    if (last) { last.focus(); last.select(); }
+    toast('장을 하나 추가했어요');
+  }
+
+  function deleteChapter(i) {
+    if (!state.outline[i]) return;
+    state.outline.splice(i, 1);
+    renderChapters();
+    save();
+    toast('장을 지웠어요');
+  }
+
+  function draftPrompt(plan, ch, idx, total) {
+    var secList = ch.sections.length
+      ? ch.sections.map(function (s, si) { return (idx + 1) + '.' + (si + 1) + '. ' + s.title; }).join('\n')
+      : '(절 없이 한 편으로)';
+    var target = Math.max(900, Math.round(plan.targetPages * 600 / Math.max(1, total) * 0.9));
+    return [
+      '아래 책의 ' + (idx + 1) + '장 원고를 새로 써 주세요.',
+      '',
+      '[책]',
+      '- 제목: ' + (plan.title || '(미정)'),
+      '- 부제: ' + (plan.sub || '(없음)'),
+      '- 장르: ' + plan.genre,
+      '- 문체: ' + plan.tone,
+      '- 핵심 독자: ' + (plan.reader || '(미정)'),
+      '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
+      '',
+      '[이번 장]',
+      '- ' + (idx + 1) + '장 제목: ' + (ch.title || '(제목 없음)'),
+      ch.summary ? '- 이 장의 요점: ' + ch.summary : '',
+      '- 절 목록:',
+      secList,
+      '',
+      '[분량과 형식]',
+      '- 약 ' + target + '자, 6~10문단.',
+      '- 첫 줄부터 바로 본문을 쓰세요. 인사말, 제목 반복, "네, 알겠습니다" 같은 말은 넣지 마세요.',
+      '- 절이 바뀌는 자리에만 "' + (idx + 1) + '.1. 절 제목" 형식의 줄을 넣고, 그 아래에 본문을 이어 쓰세요.',
+      '- 문단은 빈 줄로 구분하세요.',
+      '',
+      '[원칙]',
+      '- 읽는 사람이 바로 따라 할 수 있게 쉬운 말과 구체적인 예를 쓰세요.',
+      '- 확인되지 않은 통계, 연구 결과, 실제 인물의 사례를 지어내지 마세요. 예시가 필요하면 "예를 들어"로 시작하는 가상의 상황을 쓰세요.',
+      '- 주소, 전화번호, 생년월일 같은 개인정보는 절대 넣지 마세요.',
+      '- 기존 책·블로그 문장을 베끼지 말고 100% 새로 쓰세요.'
+    ].filter(Boolean).join('\n');
+  }
+
+  var DRAFT_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 대필 작가입니다. 지은이의 문체와 독자 눈높이에 맞춰, 실제로 책에 실을 수 있는 원고를 씁니다. 설명이나 머리말 없이 본문만 출력합니다.';
+
+  async function draftChapter(i) {
+    var ch = state.outline[i];
+    if (!ch) return;
+    var plan = readPlan();
+
+    if (!AI.hasKey()) {
+      toast('AI 키가 있어야 초안을 쓸 수 있어요. [AI 연결 설정]을 열어 주세요.', true);
+      openAIModal();
+      return;
+    }
+    if (ch.status === 'working') return;
+
+    ch.status = 'working';
+    ch.error = '';
+    renderChapters();
+
+    try {
+      var res = await AI.generate({
+        system: DRAFT_SYSTEM,
+        prompt: draftPrompt(plan, ch, i, state.outline.length),
+        maxTokens: 4096,
+        temperature: 0.8
+      });
+      var body = normalizeDraftBody(res.text, i, ch);
+      if (!body || body.length < 40) {
+        throw AI.AIError('empty', 'AI가 쓴 내용이 너무 짧아요. 다시 시도해 주세요.');
+      }
+      upsertChapterDraft(i, ch, body);
+      ch.drafted = true;
+      ch.status = 'done';
+      renderChapters();
+      updateManuscriptViews();
+      save(true);
+      toast((i + 1) + '장 초안을 2번 원고에 넣었어요' + (res.truncated ? ' (분량이 길어 일부만 들어갔어요)' : ''));
+    } catch (e) {
+      ch.status = 'error';
+      ch.error = AI.friendlyMessage(e);
+      renderChapters();
+      handleAIError(e);
+    } finally {
+      renderAIStatus();
+    }
+  }
+
+  function normalizeDraftBody(text, chIdx, ch) {
+    var t = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!t) return '';
+    t = t.replace(/^```[a-zA-Z]*\s*/m, '').replace(/```\s*$/m, '').trim();
+
+    var lines = t.split(/\r?\n/);
+    // AI가 장 제목을 그대로 다시 쓴 경우 첫 줄 제거
+    while (lines.length && !lines[0].trim()) lines.shift();
+    if (lines.length) {
+      var first = lines[0].trim();
+      var looksHeading = /^(#+\s*)/.test(first) ||
+        new RegExp('^' + (chIdx + 1) + '\\.\\s*').test(first) ||
+        /^제?\s*\d+\s*장/.test(first) ||
+        (ch.title && first.replace(/^#+\s*/, '').trim() === ch.title);
+      if (looksHeading && !/^\d+\.\d+/.test(first)) {
+        lines.shift();
+        while (lines.length && !lines[0].trim()) lines.shift();
+      }
+    }
+
+    var secCount = 0;
+    var out = lines.map(function (line) {
+      var l = line.replace(/\s+$/, '');
+      var m = l.match(/^\s*#{1,4}\s*(.+)$/);
+      if (m) {
+        secCount += 1;
+        return (chIdx + 1) + '.' + secCount + '. ' + m[1].replace(/^\d+(\.\d+)*[.)]?\s*/, '').trim();
+      }
+      var m2 = l.match(/^\s*(\d+)\.(\d+)\.?\s*(.+)$/);
+      if (m2) {
+        secCount += 1;
+        return (chIdx + 1) + '.' + secCount + '. ' + m2[3].trim();
+      }
+      return l;
+    });
+
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function chapterBoundaries(lines) {
+    var bounds = [];
+    lines.forEach(function (line, idx) {
+      if (/^\s*\d+\.\s*(?!\d)/.test(line) || /^\s*#\s+\S/.test(line)) {
+        bounds.push({ line: idx, num: parseInt(String(line).replace(/^\s*#?\s*(\d+)\..*$/, '$1'), 10) || null });
+      }
+    });
+    return bounds;
+  }
+
+  function upsertChapterDraft(i, ch, body) {
+    var head = (i + 1) + '. ' + (ch.title || (i + 1) + '장');
+    var block = head + '\n\n' + body;
+    var lines = state.manuscript.split('\n');
+    var bounds = chapterBoundaries(lines);
+
+    var target = null;
+    for (var k = 0; k < bounds.length; k++) {
+      if (bounds[k].num === i + 1) { target = bounds[k]; break; }
+    }
+
+    if (target) {
+      var start = target.line;
+      var end = lines.length;
+      for (var j = k + 1; j < bounds.length; j++) { end = bounds[j].line; break; }
+      // 앞뒤 빈 줄은 남겨 두기
+      var before = lines.slice(0, start);
+      var after = lines.slice(end);
+      var newLines = before.concat(block.split('\n'));
+      if (after.length) newLines = newLines.concat(['']);
+      state.manuscript = newLines.concat(after).join('\n').replace(/\n{3,}/g, '\n\n');
+    } else {
+      var base = state.manuscript.replace(/\s+$/, '');
+      state.manuscript = (base ? base + '\n\n' : '') + block + '\n';
+    }
+    byId('f_manuscript').value = state.manuscript;
+  }
+
+  function sendOutlineToEditor() {
+    if (!state.outline.length) { toast('목차가 아직 없어요', true); return; }
+    var lines = [];
+    state.outline.forEach(function (ch, i) {
+      lines.push((i + 1) + '. ' + (ch.title || (i + 1) + '장'));
+      ch.sections.forEach(function (s, si) {
+        lines.push((i + 1) + '.' + (si + 1) + '. ' + (s.title || ''));
+      });
+      lines.push('');
+    });
+    var text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+    state.manuscript = state.manuscript && state.manuscript.trim() ? state.manuscript.trimEnd() + '\n\n' + text : text;
+    byId('f_manuscript').value = state.manuscript;
+    updateManuscriptViews();
+    save();
+    switchTab('edit');
+    toast('목차를 2번 원고로 보냈어요');
+  }
+
+  /* ------------------------------------------------------------- 2번 · 원고 */
+
+  function updateManuscriptViews() {
+    parseManuscriptView();
+    updateCoverTitles();
+    updateExportStats();
+  }
+
+  function parseManuscriptView() {
+    var txt = byId('f_manuscript').value;
+    state.manuscript = txt;
+
+    var lines = txt.split(/\r?\n/);
+    var heads = [];
+    var paras = 0;
+
+    lines.forEach(function (raw, idx) {
+      var l = raw.trim();
+      if (!l) return;
+      if (/^#{1}\s+\S/.test(l)) heads.push({ lv: 1, text: l.replace(/^#\s+/, ''), line: idx });
+      else if (/^\d+\.\s*(?!\d)/.test(l)) heads.push({ lv: 1, text: l, line: idx });
+      else if (/^#{2,}\s+\S/.test(l)) heads.push({ lv: 2, text: l.replace(/^#+\s+/, ''), line: idx });
+      else if (/^\d+\.\d+\.?\s*\S/.test(l)) heads.push({ lv: 2, text: l, line: idx });
+      else paras += 1;
+    });
+
+    var chars = txt.replace(/\r?\n/g, '').length;
+    byId('stChars').textContent = chars.toLocaleString('ko-KR');
+    byId('stParas').textContent = paras.toLocaleString('ko-KR');
+    byId('stHeads').textContent = heads.length.toLocaleString('ko-KR');
+    byId('stPages').textContent = Math.max(0, Math.ceil(chars / 600)) + '쪽';
+
+    renderOutlineList(heads, lines);
+    updateExportStats();
+  }
+
+  function renderOutlineList(heads, lines) {
+    var box = byId('outlineList');
+    if (!heads.length) {
+      box.innerHTML = '<div class="muted">장·절 제목이 아직 없어요.<br><code>1. 제목</code> 형식으로 쓰면 자동으로 잡혀요.</div>';
+      return;
+    }
+    box.innerHTML = heads.map(function (h) {
+      return '<button type="button" class="outline-item ' + (h.lv === 1 ? 'h1' : 'h2') + '" data-line="' + h.line + '">' + esc(h.text) + '</button>';
+    }).join('');
+  }
+
+  function focusManuscriptAt(lineIdx) {
+    var ta = byId('f_manuscript');
+    var lines = ta.value.split('\n');
+    var pos = 0;
+    for (var i = 0; i < Math.min(lineIdx, lines.length); i++) pos += lines[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(pos, pos);
+    var ratio = pos / Math.max(1, ta.value.length);
+    ta.scrollTop = Math.max(0, ta.scrollHeight * ratio - ta.clientHeight / 2);
+    switchTab('edit');
+  }
+
+  function importFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var text = String(reader.result || '');
+      state.manuscript = text;
+      byId('f_manuscript').value = text;
+      updateManuscriptViews();
+      save(true);
+      toast(file.name + ' 을(를) 불러왔어요');
+    };
+    reader.onerror = function () { toast('파일을 읽지 못했어요. 다른 파일로 해보세요.', true); };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function cleanFormat() {
+    var txt = byId('f_manuscript').value;
+    if (!txt.trim()) { toast('정리할 원고가 없어요', true); return; }
+    var before = txt;
+    var fixed = 0;
+    function rep(re, to) {
+      var m = txt.match(re);
+      if (m) fixed += m.length;
+      txt = txt.replace(re, to);
+    }
+    rep(/[ \t]{2,}/g, ' ');
+    rep(/^[ \t]+/gm, '');
+    rep(/[ \t]+$/gm, '');
+    rep(/[ \t]+([,.!?;:])/g, '$1');
+    rep(/([,.!?])(?=[^\s\d])/g, '$1 ');
+    rep(/[ \t]+([)\]}"'])/g, '$1');
+    rep(/([(\[{])[ \t]+/g, '$1');
+    rep(/([.?!]){4,}/g, '$1$1$1');
+    rep(/\n{3,}/g, '\n\n');
+    txt = txt.replace(/\u00A0/g, ' ').replace(/\t/g, ' ');
+
+    if (txt === before) { toast('정리할 서식이 없었어요. 깔끔해요!'); return; }
+    byId('f_manuscript').value = txt;
+    updateManuscriptViews();
+    save();
+    toast('서식 ' + fixed + '곳을 무료로 정리했어요');
+  }
+
+  var RULES = [
+    { cat: '띄어쓰기', find: '이럴때', to: '이럴 때', why: '“때”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '그럴때', to: '그럴 때', why: '“때”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '할때', to: '할 때', why: '“때”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '될때', to: '될 때', why: '“때”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '볼때', to: '볼 때', why: '“때”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '수있', to: '수 있', why: '“수”는 의존명사라서 앞뒤를 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '수없', to: '수 없', why: '“수”는 의존명사라서 앞뒤를 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '것같', to: '것 같', why: '“것”과 “같다”는 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '거같', to: '거 같', why: '“같다”는 앞말과 띄어 씁니다.' },
+    { cat: '띄어쓰기', find: '할수록', to: '할수록', why: '' },
+    { cat: '맞춤법', find: '되도록이면', to: '되도록', why: '“되도록”이 표준어입니다.' },
+    { cat: '맞춤법', find: '웬지', to: '왠지', why: '“왜인지”의 준말이라 “왠지”가 맞습니다.' },
+    { cat: '맞춤법', find: '몇일', to: '며칠', why: '날짜와 날수를 뜻할 때는 언제나 “며칠”입니다.' },
+    { cat: '맞춤법', find: '금새', to: '금세', why: '“금시에”의 준말이라 “금세”가 맞습니다.' },
+    { cat: '맞춤법', find: '어떻해', to: '어떡해', why: '“어떻게 해”의 준말은 “어떡해”입니다.' },
+    { cat: '맞춤법', find: '오랫만', to: '오랜만', why: '“오랜만”이 표준어입니다.' },
+    { cat: '맞춤법', find: '역활', to: '역할', why: '“역할”이 맞습니다.' },
+    { cat: '맞춤법', find: '어의없', to: '어이없', why: '“어이없다”가 맞습니다.' },
+    { cat: '맞춤법', find: '설겆이', to: '설거지', why: '“설거지”가 맞습니다.' },
+    { cat: '맞춤법', find: '곰곰히', to: '곰곰이', why: '부사 뒤에는 “-이”를 붙입니다.' },
+    { cat: '맞춤법', find: '틈틈히', to: '틈틈이', why: '부사 뒤에는 “-이”를 붙입니다.' },
+    { cat: '맞춤법', find: '갯수', to: '개수', why: '“개수”가 맞습니다.' },
+    { cat: '맞춤법', find: '않되', to: '안 돼', why: '“안”은 띄어 쓰고 “되어”는 “돼”로 적습니다.' },
+    { cat: '맞춤법', find: '안되요', to: '안 돼요', why: '“되어요”의 준말이라 “돼요”가 맞습니다.' },
+    { cat: '맞춤법', find: '되요', to: '돼요', why: '“되어요”의 준말이라 “돼요”가 맞습니다.' },
+    { cat: '맞춤법', find: '할께', to: '할게', why: '“-ㄹ게”로 적습니다.' },
+    { cat: '맞춤법', find: '갈께', to: '갈게', why: '“-ㄹ게”로 적습니다.' },
+    { cat: '맞춤법', find: '줄께', to: '줄게', why: '“-ㄹ게”로 적습니다.' },
+    { cat: '맞춤법', find: '했슴니다', to: '했습니다', why: '“-습니다”로 적습니다.' },
+    { cat: '맞춤법', find: '하슴니다', to: '합니다', why: '“-ㅂ니다”로 적습니다.' }
+  ].filter(function (r) { return r.why; });
+
+  function countOccurrences(text, find) {
+    if (!find) return 0;
+    var n = 0, idx = 0;
+    while (true) {
+      var at = text.indexOf(find, idx);
+      if (at < 0) break;
+      n += 1;
+      idx = at + find.length;
+    }
+    return n;
+  }
+
+  function runRuleProof() {
+    var text = byId('f_manuscript').value;
+    if (!text.trim()) { toast('원고가 비어 있어요', true); return; }
+
+    var added = 0;
+    RULES.forEach(function (r) {
+      var c = countOccurrences(text, r.find);
+      if (!c) return;
+      var exists = state.suggestions.some(function (s) {
+        return s.source === 'rule' && s.original === r.find && s.status === 'pending';
+      });
+      if (exists) return;
+      state.suggestions.push({
+        id: uid(),
+        source: 'rule',
+        category: r.cat,
+        original: r.find,
+        suggestion: r.to,
+        reason: r.why + (c > 1 ? ' (' + c + '곳)' : ''),
+        count: c,
+        status: 'pending'
+      });
+      added += 1;
+    });
+
+    renderSuggestions();
+    if (added) {
+      toast('무료 점검으로 ' + added + '가지를 찾았어요');
+      switchTab('edit');
+      setTimeout(function () { byId('suggList').scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120);
+    } else {
+      toast('규칙 점검에서 걸리는 곳이 없었어요. 깔끔해요!');
+    }
+    save();
+  }
+
+  /* --------- AI 교정 --------- */
+
+  var CHUNK_CHARS = 6000;
+  var MAX_CHUNKS = 4;
+
+  function getScope() {
+    var mode = byId('scopeSel').value;
+    var ta = byId('f_manuscript');
+    var text = ta.value;
+    if (!text.trim()) return null;
+
+    if (mode === 'selection') {
+      var s = ta.selectionStart;
+      var e = ta.selectionEnd;
+      if (e - s < 10) return { error: '고칠 부분을 원고에서 먼저 선택해 주세요. (10자 이상)' };
+      return { mode: mode, start: s, end: e, text: text.slice(s, e) };
+    }
+
+    if (mode === 'chapter') {
+      var pos = ta.selectionStart || 0;
+      var lines = text.split('\n');
+      var starts = [];
+      var acc = 0;
+      lines.forEach(function (l) { starts.push(acc); acc += l.length + 1; });
+
+      var cur = lines.length - 1;
+      for (var i = 0; i < lines.length; i++) {
+        if (starts[i] <= pos) cur = i; else break;
+      }
+      var head = -1;
+      for (var j = cur; j >= 0; j--) {
+        if (/^\s*(\d+\.\s*(?!\d)|#\s+\S)/.test(lines[j])) { head = j; break; }
+      }
+      if (head < 0) return { error: '커서가 장 제목 아래에 있지 않아요. 원고에서 장 안쪽을 한 번 눌러 주세요.' };
+      var endLine = lines.length;
+      for (var k = head + 1; k < lines.length; k++) {
+        if (/^\s*(\d+\.\s*(?!\d)|#\s+\S)/.test(lines[k])) { endLine = k; break; }
+      }
+      var startPos = starts[head];
+      var endPos = endLine < lines.length ? starts[endLine] : text.length;
+      var piece = text.slice(startPos, endPos);
+      if (piece.trim().length < 10) return { error: '이 장에 내용이 거의 없어요.' };
+      return { mode: mode, start: startPos, end: endPos, text: piece, label: lines[head].trim() };
+    }
+
+    return { mode: 'all', start: 0, end: text.length, text: text };
+  }
+
+  function splitChunks(text) {
+    if (text.length <= CHUNK_CHARS) return [text];
+    var chunks = [];
+    var rest = text;
+    while (rest.length && chunks.length < MAX_CHUNKS) {
+      if (rest.length <= CHUNK_CHARS) { chunks.push(rest); rest = ''; break; }
+      var cut = rest.lastIndexOf('\n\n', CHUNK_CHARS);
+      if (cut < CHUNK_CHARS * 0.5) cut = rest.lastIndexOf('\n', CHUNK_CHARS);
+      if (cut < CHUNK_CHARS * 0.5) cut = CHUNK_CHARS;
+      chunks.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    return chunks;
+  }
+
+  function proofOptions() {
+    return {
+      voice: byId('optVoice').checked,
+      head: byId('optHead').checked,
+      fact: byId('optFact').checked,
+      level: byId('proofLevel').value
+    };
+  }
+
+  function proofPrompt(text, opts, label) {
+    var level = opts.level === 'basic'
+      ? '맞춤법·띄어쓰기·문장부호만 고칩니다.'
+      : (opts.level === 'read'
+        ? '맞춤법·띄어쓰기·문장부호를 고치고, 읽다가 걸리는 문장은 읽기 쉽게 다듬습니다.'
+        : '맞춤법·띄어쓰기·문장부호를 고치고, 읽기 쉽게 다듬으며, 어색한 표현과 반복되는 단어도 정리합니다.');
+
+    return [
+      '아래는 책 원고의 일부' + (label ? ' (' + label + ')' : '') + '입니다. 출판사 교열자처럼 “꼭 고칠 곳”만 골라 주세요.',
+      '',
+      '[이번에 할 일]',
+      '- ' + level,
+      '- 지은이의 말투와 구어체 살리기: ' + (opts.voice ? '예 — 문장을 새로 쓰지 말고 최소한만 손봅니다.' : '아니오 — 자연스럽게 정리해도 됩니다.'),
+      '- 장·절 제목(숫자나 #으로 시작하는 줄)은 고치지 않기: ' + (opts.head ? '예' : '아니오'),
+      '- 내용과 사실 바꾸지 않기: ' + (opts.fact ? '예 — 뜻이 달라지면 안 됩니다.' : '아니오'),
+      '',
+      '[규칙]',
+      '1. original은 아래 원고에 실제로 들어 있는 문자열을 글자 그대로 복사합니다. 띄어쓰기까지 똑같이 맞춰야 합니다.',
+      '2. original은 짧게(5~25자) 잡고, 잘못된 부분이 꼭 들어가게 합니다.',
+      '3. suggestion은 original 자리에 그대로 넣을 수 있는 문자열입니다.',
+      '4. 같은 문제를 두 번 넣지 마세요. 최대 25개.',
+      '5. 고칠 곳이 없으면 [] 만 출력합니다.',
+      '',
+      '[출력] 설명 없이 JSON 배열만 출력하세요.',
+      '[{"original":"원문 그대로","suggestion":"고친 문장","reason":"왜 고치는지 쉬운 말로 한 문장","category":"맞춤법"}]',
+      'category는 맞춤법 / 띄어쓰기 / 문장부호 / 가독성 / 표현 중 하나입니다.',
+      '',
+      '[원고]',
+      '"""',
+      text,
+      '"""'
+    ].join('\n');
+  }
+
+  var PROOF_SYSTEM = '당신은 20년 경력의 한국어 출판 교열자입니다. 지은이의 문체를 지키면서 최소한만 고치고, 요청한 JSON 배열 하나만 출력합니다.';
+
+  async function runAIProof() {
+    var scope = getScope();
+    if (!scope) { toast('원고가 비어 있어요. 먼저 원고를 넣어 주세요.', true); return; }
+    if (scope.error) { toast(scope.error, true); return; }
+
+    if (!AI.hasKey()) {
+      toast('AI 키가 있어야 교정을 할 수 있어요. [AI 연결 설정]을 열어 드릴게요.', true);
+      openAIModal();
+      return;
+    }
+
+    var btn = byId('btnAIProof');
+    var hint = byId('proofHint');
+    var opts = proofOptions();
+    var chunks = splitChunks(scope.text);
+    var truncatedByChunks = scope.text.length > CHUNK_CHARS * MAX_CHUNKS;
+
+    if (truncatedByChunks) {
+      chunks = splitChunks(scope.text.slice(0, CHUNK_CHARS * MAX_CHUNKS));
+    }
+
+    setBusy(btn, true, '교정 중');
+    setHint(hint, 'AI가 ' + chunks.length + '묶음으로 나눠 원고를 읽고 있어요…');
+
+    var total = 0;
+    var offset = scope.start;
+    var failures = [];
+
+    try {
+      for (var i = 0; i < chunks.length; i++) {
+        var chunk = chunks[i];
+        var chunkStart = offset;
+        setHint(hint, 'AI가 원고를 읽고 있어요… (' + (i + 1) + '/' + chunks.length + ')');
+        try {
+          var res = await AI.generate({
+            system: PROOF_SYSTEM,
+            prompt: proofPrompt(chunk, opts, scope.label),
+            json: true,
+            maxTokens: 4096,
+            temperature: 0.35
+          });
+          var list = parseSuggestionPayload(res.text, chunk);
+          list.forEach(function (item) {
+            var at = chunk.indexOf(item.original);
+            state.suggestions.push({
+              id: uid(),
+              source: 'ai',
+              category: item.category,
+              original: item.original,
+              suggestion: item.suggestion,
+              reason: item.reason,
+              status: 'pending',
+              start: chunkStart + at,
+              end: chunkStart + chunk.length
+            });
+            total += 1;
+          });
+        } catch (e) {
+          failures.push(AI.friendlyMessage(e));
+        }
+        offset += chunk.length;
+      }
+
+      renderSuggestions();
+
+      if (total) {
+        setHint(hint, '제안 ' + total + '개를 찾았어요. 카드에서 [수락]을 누르면 원고에 바로 반영돼요.', 'ok');
+        toast('AI가 제안 ' + total + '개를 찾았어요');
+        byId('suggList').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else if (failures.length) {
+        setHint(hint, '교정을 마치지 못했어요: ' + failures[0], 'err');
+        toast(failures[0], true);
+      } else {
+        setHint(hint, 'AI가 “고칠 곳이 없다”고 했어요. 원고가 이미 깔끔해요!', 'ok');
+        toast('고칠 곳이 없다고 해요. 깔끔해요!');
+      }
+
+      if (truncatedByChunks) {
+        toast('원고가 길어 앞부분 ' + (CHUNK_CHARS * MAX_CHUNKS).toLocaleString('ko-KR') + '자까지만 점검했어요. 나머지는 범위를 나눠서 해 주세요.', true);
+      }
+    } catch (e) {
+      handleAIError(e);
+      setHint(hint, '교정을 하지 못했어요: ' + AI.friendlyMessage(e), 'err');
+    } finally {
+      setBusy(btn, false);
+      save();
+      renderAIStatus();
+    }
+  }
+
+  /* --------- AI 응답 파싱 --------- */
+
+  function parseJsonLoose(text) {
+    var raw = String(text || '').trim();
+    if (!raw) throw AI.AIError('parse', AI.MESSAGES.parse, '빈 답');
+
+    raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+
+    var first = raw.search(/[[{]/);
+    if (first < 0) throw AI.AIError('parse', AI.MESSAGES.parse, 'JSON 없음');
+    var slice = raw.slice(first);
+
+    var attempts = [slice];
+    var lastBracketObj = slice.lastIndexOf('}');
+    var lastBracketArr = slice.lastIndexOf(']');
+    var cut = Math.max(lastBracketObj, lastBracketArr);
+    if (cut > 0) attempts.push(slice.slice(0, cut + 1));
+
+    for (var i = 0; i < attempts.length; i++) {
+      try { return JSON.parse(attempts[i]); } catch (e) {}
+      try {
+        var cleaned = attempts[i]
+          .replace(/,\s*}/g, '}')
+          .replace(/,\s*]/g, ']')
+          .replace(/[\u201C\u201D]/g, '"');
+        return JSON.parse(cleaned);
+      } catch (e2) {}
+    }
+    throw AI.AIError('parse', AI.MESSAGES.parse, '형식 어긋남');
+  }
+
+  function parseSuggestionPayload(text, sourceText) {
+    var data;
+    try {
+      data = parseJsonLoose(text);
+    } catch (e) {
+      throw AI.AIError('parse', AI.MESSAGES.parse, '교정 JSON 아님');
+    }
+
+    var arr = null;
+    if (Array.isArray(data)) arr = data;
+    else if (data && Array.isArray(data.suggestions)) arr = data.suggestions;
+    else if (data && Array.isArray(data.corrections)) arr = data.corrections;
+    else if (data && Array.isArray(data.items)) arr = data.items;
+    else if (data && data.suggestions && typeof data.suggestions === 'object') {
+      arr = Object.keys(data.suggestions).map(function (k) { return data.suggestions[k]; });
+    }
+
+    if (!arr) throw AI.AIError('parse', AI.MESSAGES.parse, '목록 아님');
+
+    var out = [];
+    var seen = {};
+    arr.forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var original = String(it.original || it.from || it.before || '').trim();
+      var suggestion = String(it.suggestion || it.to || it.corrected || it.after || '').trim();
+      if (!original || !suggestion) return;
+      if (original === suggestion) return;
+      if (sourceText.indexOf(original) < 0) return;      // 원고에 없는 문자열이면 버립니다
+      if (seen[original]) return;
+      seen[original] = 1;
+      var cat = String(it.category || it.type || '교정').trim();
+      out.push({
+        original: original,
+        suggestion: suggestion,
+        reason: String(it.reason || it.why || '문장을 다듬었어요.').trim(),
+        category: cat.length > 8 ? '교정' : cat
+      });
+    });
+
+    return out.slice(0, 40);
+  }
+
+  /* --------- 제안 목록 그리기 / 수락 / 거절 --------- */
+
+  function pendingCount() {
+    return state.suggestions.filter(function (s) { return s.status === 'pending'; }).length;
+  }
+  function acceptedCount() {
+    return state.suggestions.filter(function (s) { return s.status === 'accepted'; }).length;
+  }
+
+  function renderSuggestions() {
+    var list = byId('suggList');
+    var showHandled = byId('btnShowHandled').getAttribute('aria-pressed') === 'true';
+    var items = state.suggestions.filter(function (s) { return showHandled || s.status === 'pending'; });
+
+    byId('remainCount').textContent = String(pendingCount());
+    byId('doneCount').textContent = String(acceptedCount());
+
+    if (!items.length) {
+      list.innerHTML = '<div class="muted">' +
+        (state.suggestions.length
+          ? '남은 제안이 없어요. [처리한 것 보기]를 누르면 지난 제안을 볼 수 있어요.'
+          : '아직 제안이 없어요.<br>위에서 [무료 맞춤법 점검]이나 [AI 자동 교정·첨삭]을 눌러 보세요.') +
+        '</div>';
+      return;
+    }
+
+    list.innerHTML = items.map(function (s) {
+      var stateLabel = s.status === 'accepted' ? '<span class="sugg-state">✔ 반영됨</span>'
+        : (s.status === 'rejected' ? '<span class="sugg-state">거절함</span>' : '');
+      var actions;
+      if (s.status === 'pending') {
+        actions = '<div class="sugg-actions">' +
+          '<button type="button" class="btn sm ok" data-act="accept" data-id="' + s.id + '">수락</button>' +
+          '<button type="button" class="btn sm danger" data-act="reject" data-id="' + s.id + '">거절</button>' +
+          '</div>';
+      } else {
+        actions = '<div class="sugg-actions">' +
+          '<button type="button" class="btn sm" data-act="undo" data-id="' + s.id + '">되돌리기</button>' +
+          '</div>';
+      }
+      return '<div class="sugg ' + s.status + '" data-id="' + s.id + '">' +
+        '<div class="sugg-top">' +
+          '<span class="sugg-cat ' + (s.source === 'rule' ? 'rule' : '') + '">' + esc(s.category) + '</span>' +
+          (s.source === 'rule' ? '<span class="badge brand">무료 점검</span>' : '<span class="badge accent">AI</span>') +
+          stateLabel +
+        '</div>' +
+        '<div class="diff"><span class="old">' + esc(s.original) + '</span><span class="arrow">→</span><span class="new">' + esc(s.suggestion) + '</span></div>' +
+        '<div class="sugg-reason">' + esc(s.reason) + '</div>' +
+        actions +
+      '</div>';
+    }).join('');
+  }
+
+  function findSuggestion(id) {
+    for (var i = 0; i < state.suggestions.length; i++) {
+      if (state.suggestions[i].id === id) return state.suggestions[i];
+    }
+    return null;
+  }
+
+  function applySuggestion(s) {
+    var ms = byId('f_manuscript').value;
+    if (s.source === 'rule') {
+      if (ms.indexOf(s.original) < 0) return false;
+      var replaced = ms.split(s.original).join(s.suggestion);
+      s.applied = { from: s.suggestion, to: s.original, count: s.count || 0 };
+      byId('f_manuscript').value = replaced;
+      state.manuscript = replaced;
+      return true;
+    }
+
+    var start = typeof s.start === 'number' ? s.start : 0;
+    var end = typeof s.end === 'number' ? s.end : ms.length;
+    var idx = ms.indexOf(s.original, start);
+    if (idx < 0 || idx >= end) {
+      idx = ms.indexOf(s.original);
+      if (idx < 0) return false;
+    }
+
+    var delta = s.suggestion.length - s.original.length;
+    byId('f_manuscript').value = ms.slice(0, idx) + s.suggestion + ms.slice(idx + s.original.length);
+    state.manuscript = byId('f_manuscript').value;
+    s.applied = { idx: idx, from: s.suggestion, to: s.original };
+
+    // 같은 구간을 보고 있는 다른 제안들의 위치를 밀어 줍니다.
+    state.suggestions.forEach(function (o) {
+      if (o === s || o.source !== 'ai' || typeof o.end !== 'number') return;
+      if (o.start > idx) { o.start += delta; o.end += delta; }
+      else if (o.end > idx) { o.end += delta; }
+    });
+    return true;
+  }
+
+  function undoAccept(s) {
+    if (!s.applied) return false;
+    var ms = byId('f_manuscript').value;
+    if (s.source === 'rule') {
+      if (ms.indexOf(s.applied.from) < 0) return false;
+      byId('f_manuscript').value = ms.split(s.applied.from).join(s.applied.to);
+    } else {
+      var at = s.applied.idx;
+      if (ms.substr(at, s.applied.from.length) !== s.applied.from) {
+        at = ms.indexOf(s.applied.from);
+        if (at < 0) return false;
+      }
+      byId('f_manuscript').value = ms.slice(0, at) + s.applied.to + ms.slice(at + s.applied.from.length);
+    }
+    state.manuscript = byId('f_manuscript').value;
+    s.applied = null;
+    return true;
+  }
+
+  function handleSuggestionAction(act, id) {
+    var s = findSuggestion(id);
+    if (!s) return;
+    if (act === 'accept') {
+      var ok = applySuggestion(s);
+      if (!ok) {
+        s.status = 'rejected';
+        renderSuggestions();
+        toast('원고에서 그 부분을 찾지 못해 넘어갔어요', true);
+        return;
+      }
+      s.status = 'accepted';
+      renderSuggestions();
+      parseManuscriptView();
+      save();
+      toast('반영: ' + s.suggestion);
+    } else if (act === 'reject') {
+      s.status = 'rejected';
+      renderSuggestions();
+      save();
+    } else if (act === 'undo') {
+      if (s.status === 'rejected') {
+        s.status = 'pending';
+        renderSuggestions();
+        save();
+        toast('다시 검토할 제안으로 되돌렸어요');
+        return;
+      }
+      if (undoAccept(s)) {
+        s.status = 'pending';
+        renderSuggestions();
+        parseManuscriptView();
+        save();
+        toast('되돌렸어요');
+      } else {
+        toast('원고가 많이 바뀌어 되돌릴 수 없어요', true);
+      }
+    }
+  }
+
+  function acceptAll() {
+    var pend = state.suggestions.filter(function (s) { return s.status === 'pending'; });
+    if (!pend.length) { toast('수락할 제안이 없어요'); return; }
+    var n = 0;
+    pend.forEach(function (s) {
+      if (applySuggestion(s)) { s.status = 'accepted'; n += 1; }
+    });
+    renderSuggestions();
+    parseManuscriptView();
+    save();
+    toast(n + '개를 한 번에 반영했어요');
+  }
+
+  function rejectAll() {
+    var pend = state.suggestions.filter(function (s) { return s.status === 'pending'; });
+    if (!pend.length) { toast('거절할 제안이 없어요'); return; }
+    pend.forEach(function (s) { s.status = 'rejected'; });
+    renderSuggestions();
+    save();
+    toast(pend.length + '개를 거절했어요');
+  }
+
+  function copyProofPrompt() {
+    var scope = getScope();
+    if (!scope || scope.error) { toast((scope && scope.error) || '원고가 비어 있어요', true); return; }
+    var text = scope.text.slice(0, CHUNK_CHARS);
+    copyText(proofPrompt(text, proofOptions(), scope.label), '교정 프롬프트를 복사했어요. AI 채팅창에 붙여 넣으세요.');
+  }
+
+  /* ------------------------------------------------------------- 3번 · 조판·표지 */
+
+  var PRESETS = {
+    A5: { w: 148, h: 210, label: 'A5 (148×210mm)' },
+    SHIN: { w: 152, h: 225, label: '신국판 (152×225mm)' },
+    B5: { w: 182, h: 257, label: 'B5 (182×257mm)' },
+    SQ: { w: 200, h: 200, label: '정방형 (200×200mm)' },
+    KDP: { w: 152.4, h: 228.6, label: 'KDP 6×9 (152.4×228.6mm)' }
+  };
+
+  function layoutNumbers() {
+    var l = readLayout();
+    var pr = PRESETS[l.preset] || PRESETS.A5;
+    var spine = Math.max(2, Math.round((l.pages / 2) * num(l.paper, 0.125) * 10) / 10);
+    var totalW = Math.round((pr.w * 2 + spine + l.bleed * 2) * 10) / 10;
+    var totalH = Math.round((pr.h + l.bleed * 2) * 10) / 10;
+    return { pr: pr, spine: spine, totalW: totalW, totalH: totalH, l: l };
+  }
+
+  function renderCover() {
+    var n = layoutNumbers();
+    byId('spSize').textContent = n.pr.w + '×' + n.pr.h;
+    byId('spSpine').textContent = n.spine.toFixed(1) + 'mm';
+    byId('spTotal').textContent = n.totalW.toFixed(1) + '×' + n.totalH.toFixed(1);
+    byId('spreadNote').textContent = '도련 ' + n.l.bleed + 'mm 포함 펼침표지 ' + n.totalW.toFixed(1) + ' × ' + n.totalH.toFixed(1) + ' mm · 책등 ' + n.spine.toFixed(1) + 'mm';
+
+    var spread = byId('coverSpread');
+    spread.style.aspectRatio = n.totalW + ' / ' + n.totalH;
+    var spinePct = clamp((n.spine / n.totalW) * 100, 1.2, 12);
+    byId('cbSpine').style.width = spinePct + '%';
+
+    var color = state.layout.coverColor || '#1E4D6B';
+    byId('cbBack').style.background = color;
+    byId('cbFront').style.background = color;
+    byId('cbSpine').style.background = shadeHex(color, -16);
+
+    byId('cbSpine').textContent = (state.plan.title || '책 제목').slice(0, 24);
+    byId('pvTitle').textContent = state.plan.title || '책 제목';
+    byId('pvSub').textContent = state.plan.sub || '';
+    byId('pvKicker').textContent = (state.plan.genre || '책') + ' · ' + (state.plan.publisher || '미아북스');
+    byId('pvAuthor').textContent = state.plan.author ? state.plan.author + ' 지음' : '';
+    byId('pvBackText').textContent = byId('c_backText').value || '뒷표지 소개글이 여기에 들어갑니다.';
+
+    var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-0';
+    var price = byId('k_price').value.trim() || '15,000원';
+    byId('pvBarcode').innerHTML = '<div class="bars"></div>ISBN ' + esc(isbn) + '<br>' + esc(price);
+
+    // 본문 조판 미리보기
+    var sample = (state.manuscript || '')
+      .split('\n')
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && !/^\d+(\.\d+)*[.)]?\s/.test(s) && !/^#/.test(s); })
+      .slice(0, 3)
+      .join(' ');
+
+    var prev = byId('typesetPreview');
+    prev.style.fontSize = clamp(n.l.fontSize * 1.25, 11, 19).toFixed(1) + 'px';
+    prev.style.lineHeight = String(n.l.lineH);
+    prev.textContent = sample ||
+      '본문 조판 미리보기입니다. 글자 크기와 줄간격을 바꾸면 이 화면이 그대로 따라옵니다.';
+  }
+
+  function shadeHex(hex, pct) {
+    var h = String(hex || '#000000').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    if (!isFinite(n)) return hex;
+    var r = clamp(((n >> 16) & 255) + pct, 0, 255);
+    var g = clamp(((n >> 8) & 255) + pct, 0, 255);
+    var b = clamp((n & 255) + pct, 0, 255);
+    return '#' + [r, g, b].map(function (x) { return Math.round(x).toString(16).padStart(2, '0'); }).join('');
+  }
+
+  function updateCoverTitles() {
+    byId('pvTitle').textContent = state.plan.title || '책 제목';
+    byId('pvSub').textContent = state.plan.sub || '';
+    byId('pvAuthor').textContent = state.plan.author ? state.plan.author + ' 지음' : '';
+    byId('pvKicker').textContent = (state.plan.genre || '책') + ' · ' + (state.plan.publisher || '미아북스');
+    byId('cbSpine').textContent = (state.plan.title || '책 제목').slice(0, 24);
+  }
+
+  function coverPrompt() {
+    var plan = state.plan;
+    var excerpt = (state.manuscript || '').replace(/\s+/g, ' ').slice(0, 900);
+    return [
+      '아래 책의 표지 컨셉과 뒷표지 소개글을 만들어 주세요.',
+      '',
+      '[책]',
+      '- 제목: ' + (plan.title || '(미정)'),
+      '- 부제: ' + (plan.sub || '(없음)'),
+      '- 장르: ' + plan.genre,
+      '- 문체: ' + plan.tone,
+      '- 독자: ' + (plan.reader || '(미정)'),
+      '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
+      excerpt ? '- 원고 일부: ' + excerpt : '',
+      '',
+      '[요청]',
+      '1. 뒷표지 소개글: 4~6문장, 200~320자. 과장 없이 이 책으로 무엇을 얻는지 분명하게. 문단 2개.',
+      '2. 한 줄 카피: 20자 안팎.',
+      '3. 표지 컨셉: 색·분위기·글자 배치를 한 문단으로.',
+      '4. 추천 색 3가지(16진수).',
+      '5. 표지 그림 아이디어: 한국어 한 문단.',
+      '6. 이미지 생성용 영어 프롬프트: 1~2문장, 글자 없이 그림만.',
+      '7. 제목 후보 3개.',
+      '',
+      '[출력] 설명 없이 JSON만:',
+      '{"tagline":"","concept":"","colors":["#1E4D6B","#F4F1EA","#BE6438"],"imageIdea":"","imagePrompt":"","titleIdeas":["","",""],"backCopy":""}'
+    ].filter(Boolean).join('\n');
+  }
+
+  var COVER_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 북디자이너 겸 카피라이터입니다. 책에 어울리는 담백하고 신뢰감 있는 표지 컨셉과 소개글을 쓰고, 요청한 JSON만 출력합니다.';
+
+  async function generateCoverConcept() {
+    readPlan();
+    if (!state.plan.title) { toast('책 제목을 먼저 넣어 주세요', true); switchTab('plan'); byId('f_title').focus(); return; }
+    if (!AI.hasKey()) {
+      toast('AI 키가 있어야 표지 컨셉을 만들 수 있어요. [AI 연결 설정]을 열어 드릴게요.', true);
+      openAIModal();
+      return;
+    }
+    var btn = byId('btnAICover');
+    setBusy(btn, true, '만드는 중');
+    try {
+      var res = await AI.generate({
+        system: COVER_SYSTEM,
+        prompt: coverPrompt(),
+        json: true,
+        maxTokens: 1800,
+        temperature: 0.85
+      });
+      var data = parseJsonLoose(res.text);
+      renderCoverConcept(data);
+      byId('coverBadge').textContent = 'AI 컨셉';
+      byId('coverBadge').className = 'badge accent';
+      toast('표지 컨셉과 소개글을 만들었어요');
+      byId('coverResultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      save();
+    } catch (e) {
+      handleAIError(e);
+    } finally {
+      setBusy(btn, false);
+      renderAIStatus();
+    }
+  }
+
+  function renderCoverConcept(d) {
+    var box = byId('coverResult');
+    if (!d || typeof d !== 'object') return;
+
+    var colors = Array.isArray(d.colors) ? d.colors.filter(function (c) {
+      return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(c).trim());
+    }) : [];
+
+    var titleIdeas = Array.isArray(d.titleIdeas) ? d.titleIdeas : (Array.isArray(d.titles) ? d.titles : []);
+    var backCopy = String(d.backCopy || d.back_cover_copy || d.blurb || '').trim();
+    var tagline = String(d.tagline || d.oneLiner || '').trim();
+    var concept = String(d.concept || d.conceptNote || '').trim();
+    var imageIdea = String(d.imageIdea || d.visualIdea || '').trim();
+    var imagePrompt = String(d.imagePrompt || d.prompt || '').trim();
+
+    var html = '';
+    if (tagline) {
+      html += '<div class="concept-block"><div class="k">한 줄 카피</div><div class="v">' + esc(tagline) + '</div></div>';
+    }
+    if (titleIdeas.length) {
+      html += '<div class="concept-block"><div class="k">제목 후보</div><div class="v">' +
+        titleIdeas.filter(Boolean).map(function (t) { return '· ' + esc(t); }).join('<br>') +
+        '</div><div class="btn-row"><button type="button" class="btn xs" data-act="useTitle">첫 번째 후보를 제목으로</button></div></div>';
+    }
+    if (concept) {
+      html += '<div class="concept-block"><div class="k">표지 컨셉</div><div class="v">' + esc(concept) + '</div></div>';
+    }
+    if (colors.length) {
+      html += '<div class="concept-block"><div class="k">추천 색 (눌러서 적용)</div><div class="color-chips">' +
+        colors.map(function (c) {
+          var v = String(c).trim();
+          return '<button type="button" class="color-chip" data-color="' + esc(v) + '"><i style="background:' + esc(v) + '"></i>' + esc(v) + '</button>';
+        }).join('') + '</div></div>';
+    }
+    if (imageIdea) {
+      html += '<div class="concept-block"><div class="k">표지 그림 아이디어</div><div class="v">' + esc(imageIdea) + '</div></div>';
+    }
+    if (imagePrompt) {
+      html += '<div class="concept-block"><div class="k">이미지 생성용 영어 프롬프트</div><div class="v" style="font-family:var(--mono);font-size:12px;">' + esc(imagePrompt) + '</div>' +
+        '<div class="btn-row"><button type="button" class="btn xs" data-act="copyImagePrompt">프롬프트 복사</button></div></div>';
+    }
+    if (backCopy) {
+      html += '<div class="concept-block"><div class="k">뒷표지 소개글</div><div class="v">' + esc(backCopy) + '</div>' +
+        '<div class="btn-row"><button type="button" class="btn xs primary" data-act="useBack">뒷표지에 넣기</button></div></div>';
+    }
+
+    box.innerHTML = html || '<div class="muted">AI가 만든 내용을 읽지 못했어요. 다시 시도해 주세요.</div>';
+    box.classList.remove('hidden');
+    byId('coverResultCard').classList.remove('hidden');
+    box.dataset.back = backCopy;
+    box.dataset.title = titleIdeas.filter(Boolean)[0] || '';
+    box.dataset.imagePrompt = imagePrompt;
+    box.dataset.color = colors[0] || '';
+  }
+
+  /* ------------------------------------------------------------- 4번 · 판권지 */
+
+  function formatDateKR(iso) {
+    if (!iso) return '발행일 미정';
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return iso;
+    return m[1] + '년 ' + parseInt(m[2], 10) + '월 ' + parseInt(m[3], 10) + '일';
+  }
+
+  function buildColophon() {
+    var p = state.plan;
+    var c = readColophon();
+    var n = layoutNumbers();
+    var year = (c.date || '').slice(0, 4) || String(new Date().getFullYear());
+    var author = p.author || '지은이';
+
+    var lines = [
+      '도서명 | ' + (p.title || '제목 미정'),
+      p.sub ? '부제 | ' + p.sub : '',
+      '지은이 | ' + author,
+      '펴낸곳 | ' + (p.publisher || '미아북스'),
+      c.reg ? '출판 등록 | ' + c.reg : '',
+      '발행일 | ' + formatDateKR(c.date),
+      '판형 | ' + n.pr.label + ' · ' + n.l.pages + '쪽',
+      '정가 | ' + (c.price || '정가 미정'),
+      'ISBN(종이책) | ' + (c.isbnP || '발급 예정'),
+      c.isbnE ? 'ISBN(전자책) | ' + c.isbnE : '',
+      c.email ? '문의 | ' + c.email : '',
+      '',
+      '© ' + year + ' ' + author + '. All rights reserved.',
+      '이 책의 전부 또는 일부를 무단으로 복제·배포하거나 상업적으로 이용, AI 학습에 사용할 수 없습니다.'
+    ];
+    return lines.filter(function (l) { return l !== ''; }).join('\n');
+  }
+
+  function renderColophon() {
+    byId('colophonOut').textContent = buildColophon();
+  }
+
+  var CHECKLIST = [
+    '원고 전체를 소리 내어 읽으며 오탈자와 문장 흐름을 확인했다',
+    '외부 검수나 지인 1명의 지적 사항을 모두 반영했다',
+    '판권지에 집 주소·휴대폰 번호·생년월일이 들어가지 않았다',
+    'ISBN(종이책·전자책)을 발급받아 판권지와 표지에 반영했다',
+    '공식 바코드(ISBN)를 뒷표지에 넣었다',
+    '도련(3mm)과 책등 폭을 인쇄 규격에 맞췄다',
+    '표지·내지 이미지는 300dpi 이상이다',
+    '저작권 고지(무단 복제·재배포 금지)를 넣었다',
+    '판형·쪽수·정가가 실제 인쇄 견적과 같다',
+    'PDF로 만들어 첫 장·마지막 장·빈 쪽을 직접 확인했다'
+  ];
+
+  function renderChecklist() {
+    var box = byId('pubChecklist');
+    box.innerHTML = CHECKLIST.map(function (label, i) {
+      var checked = !!state.checklist[i];
+      return '<label class="chk' + (checked ? ' done' : '') + '" data-idx="' + i + '">' +
+        '<input type="checkbox" data-idx="' + i + '"' + (checked ? ' checked' : '') + '>' +
+        '<span class="num">' + (i + 1) + '</span>' +
+        '<span>' + esc(label) + '</span>' +
+        '</label>';
+    }).join('');
+    updateChecklistProgress();
+  }
+
+  function updateChecklistProgress() {
+    var done = Object.keys(state.checklist).filter(function (k) { return state.checklist[k]; }).length;
+    byId('checkCount').textContent = done + ' / 10';
+    byId('checkProgress').style.width = (done * 10) + '%';
+  }
+
+  /* ------------------------------------------------------------- 5번 · 내보내기 */
+
+  function updateExportStats() {
+    var chars = (state.manuscript || '').replace(/\r?\n/g, '').length;
+    byId('exChapters').textContent = String(state.outline.length);
+    byId('exChars').textContent = chars.toLocaleString('ko-KR');
+    byId('exPages').textContent = Math.max(0, Math.ceil(chars / 600)) + '쪽';
+  }
+
+  function manuscriptToPlain() {
+    var ms = (state.manuscript || '').trim();
+    return ms ? ms + '\n\n────────────────\n\n' + buildColophon() + '\n' : buildColophon() + '\n';
+  }
+
+  function manuscriptToMarkdown() {
+    var p = state.plan;
+    var head = '# ' + (p.title || '제목 미정') + '\n\n';
+    if (p.sub) head += '> ' + p.sub + '\n\n';
+    if (p.author) head += p.author + ' 지음 · ' + (p.publisher || '미아북스') + '\n\n';
+
+    var body = (state.manuscript || '').split(/\r?\n/).map(function (line) {
+      var t = line.trim();
+      if (!t) return '';
+      if (/^\d+\.\d+\.?\s*\S/.test(t)) return '### ' + t.replace(/^#+\s*/, '');
+      if (/^\d+\.\s*(?!\d)/.test(t)) return '## ' + t.replace(/^#+\s*/, '');
+      if (/^#+\s*\S/.test(t)) return '### ' + t.replace(/^#+\s*/, '');
+      return t;
+    }).join('\n');
+
+    return head + body.trim() + '\n\n---\n\n```\n' + buildColophon() + '\n```\n';
+  }
+
+  function buildPrintHtml() {
+    var p = state.plan;
+    var n = layoutNumbers();
+    var l = n.l;
+    var colophon = buildColophon();
+    var title = p.title || '제목 미정';
+
+    var lines = (state.manuscript || '').split(/\r?\n/);
+    var bodyHtml = '';
+    var chapterNo = 0;
+    var buffer = [];
+
+    function flush() {
+      if (!buffer.length) return;
+      bodyHtml += buffer.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('\n');
+      buffer = [];
+    }
+
+    lines.forEach(function (line) {
+      var t = line.trim();
+      if (!t) { flush(); return; }
+      if (/^#\s+\S/.test(t) || /^\d+\.\s*(?!\d)/.test(t)) {
+        flush();
+        chapterNo += 1;
+        bodyHtml += '<h1 class="ch">' + esc(t.replace(/^#\s+/, '')) + '</h1>\n';
+        return;
+      }
+      if (/^#{2,}\s+\S/.test(t) || /^\d+\.\d+\.?\s*\S/.test(t)) {
+        flush();
+        bodyHtml += '<h2 class="sec">' + esc(t.replace(/^#+\s+/, '')) + '</h2>\n';
+        return;
+      }
+      buffer.push(t);
+    });
+    flush();
+
+    var css = [
+      '@page { size: ' + n.pr.w + 'mm ' + n.pr.h + 'mm; margin: ' + l.mTop + 'mm ' + l.mOut + 'mm ' + l.mBot + 'mm ' + l.mIn + 'mm; }',
+      '* { box-sizing: border-box; }',
+      'html, body { margin: 0; padding: 0; height: 100%; }',
+      'body { font-family: "Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, AppleMyungjo, Georgia, serif;',
+      '  font-size: ' + l.fontSize + 'pt; line-height: ' + l.lineH + '; color: #111; word-break: keep-all; }',
+      '.titlepage { page-break-after: always; text-align: center; height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 6mm; box-sizing: border-box; }',
+      '.titlepage .kicker { font-size: 9pt; letter-spacing: .24em; color: #555; }',
+      '.titlepage .block { margin-top: 30%; }',
+      '.titlepage h1 { font-size: 25pt; line-height: 1.32; margin: 0 0 8mm; font-weight: 700; letter-spacing: -0.02em; }',
+      '.titlepage .sub { font-size: 11.5pt; color: #444; line-height: 1.65; }',
+      '.titlepage .who { margin-top: 16mm; font-size: 11pt; letter-spacing: .02em; }',
+      '.titlepage .pub { margin-top: auto; padding-bottom: 12mm; font-size: 9pt; letter-spacing: .16em; color: #666; }',
+      '.colophon { page-break-after: always; font-size: 9pt; line-height: 1.9; white-space: pre-wrap; }',
+      '.colophon h2 { font-size: 11pt; margin: 0 0 6mm; letter-spacing: .08em; }',
+      'h1.ch { page-break-before: always; font-size: 17pt; margin: 0 0 9mm; line-height: 1.4; letter-spacing: -0.01em; }',
+      'h1.ch:first-of-type { page-break-before: always; }',
+      'h2.sec { font-size: 11.5pt; margin: 8mm 0 3mm; page-break-after: avoid; }',
+      'p { margin: 0 0 3.2mm; text-indent: 0; }',
+      '.footmark { font-size: 8pt; color: #777; text-align: center; margin-top: 12mm; }'
+    ].join('\n');
+
+    return [
+      '<!doctype html>',
+      '<html lang="ko"><head><meta charset="utf-8">',
+      '<title>' + esc(title) + '</title>',
+      '<style>' + css + '</style></head><body>',
+      '<section class="titlepage">',
+      '<div class="kicker">' + esc((p.publisher || '미아북스')) + '</div>',
+      '<div class="block">',
+      '<h1>' + esc(title) + '</h1>',
+      p.sub ? '<div class="sub">' + esc(p.sub) + '</div>' : '',
+      '</div>',
+      '<div class="who">' + esc(p.author || '') + (p.author ? ' 지음' : '') + '</div>',
+      '<div class="pub">' + esc(p.publisher || '미아북스') + '</div>',
+      '</section>',
+      '<section class="colophon"><h2>판권</h2>' + esc(colophon) + '</section>',
+      bodyHtml || '<p style="color:#888;">아직 원고가 없습니다.</p>',
+      '</body></html>'
+    ].join('\n');
+  }
+
+  /* ------------------------------------------------------------- 공통 오류 */
+
+  function handleAIError(e) {
+    var kind = e && e.kind;
+    var msg = AI.friendlyMessage(e);
+    if (kind === 'nokey' || kind === 'proxy') {
+      toast(msg, true);
+      openAIModal();
+      return;
+    }
+    toast(msg, true);
+    if (kind === 'key') { meta.aiVerified = false; renderAIStatus(); }
+  }
+
+  /* ------------------------------------------------------------- 이벤트 연결 */
+
+  function bindEvents() {
+    // 탭
+    $all('.tab').forEach(function (t) {
+      on(t, 'click', function () { switchTab(t.dataset.tab); });
+    });
+
+    // AI 모달
+    on(byId('btnOpenAISettings'), 'click', openAIModal);
+    on(byId('aiStatusBtn'), 'click', openAIModal);
+    on(byId('btnCloseAIModal'), 'click', closeAIModal);
+    on(byId('btnCloseAIModal2'), 'click', closeAIModal);
+    on(byId('aiModal'), 'click', function (e) { if (e.target === byId('aiModal')) closeAIModal(); });
+    on(document, 'keydown', function (e) {
+      if (e.key === 'Escape' && !byId('aiModal').hidden) closeAIModal();
+    });
+    on(byId('aiProvider'), 'change', handleProviderChange);
+    on(byId('aiModel'), 'change', function () { AI.setModel(byId('aiModel').value); });
+    on(byId('btnToggleKey'), 'click', function () {
+      var inp = byId('aiKey');
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      byId('btnToggleKey').textContent = show ? '숨기기' : '보기';
+      byId('btnToggleKey').setAttribute('aria-pressed', show ? 'true' : 'false');
+    });
+    on(byId('btnSaveKey'), 'click', saveKeyFromModal);
+    on(byId('btnTestKey'), 'click', testKey);
+    on(byId('btnDeleteKey'), 'click', deleteKeyFromModal);
+
+    // 1번
+    Object.keys(PLAN_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      on(el, el.tagName === 'SELECT' ? 'change' : 'input', function () {
+        readPlan();
+        updateCoverTitles();
+        renderCover();
+        save();
+      });
+    });
+    on(byId('btnGenOutline'), 'click', generateOutline);
+    on(byId('btnSampleOutline'), 'click', function () {
+      fillPlanIfEmpty(readPlan());
+      applyOutline(SAMPLE_OUTLINE, 'sample');
+      setHint(byId('outlineHint'), '샘플 목차예요. 실제 AI로 만들려면 [AI 연결 설정]에서 무료 Gemini 키를 넣어 주세요.', '');
+      if (!byId('f_manuscript').value.trim()) {
+        byId('f_manuscript').value = SAMPLE_MANUSCRIPT;
+        updateManuscriptViews();
+        save();
+      }
+    });
+    on(byId('btnAddChapter'), 'click', addChapter);
+    on(byId('btnSendOutline'), 'click', sendOutlineToEditor);
+    on(byId('btnClearOutline'), 'click', function () {
+      if (!state.outline.length) return;
+      state.outline = [];
+      state.outlineSource = '';
+      renderChapters();
+      updateExportStats();
+      save();
+      toast('목차를 지웠어요');
+    });
+
+    on(byId('chapterList'), 'click', function (e) {
+      var btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      var act = btn.dataset.act;
+      var i = parseInt(btn.dataset.idx, 10);
+      if (act === 'draft') draftChapter(i);
+      else if (act === 'del') deleteChapter(i);
+      else if (act === 'goto') {
+        switchTab('edit');
+        var line = 0;
+        state.manuscript.split('\n').some(function (l, idx) {
+          if (new RegExp('^\\s*' + (i + 1) + '\\.\\s').test(l)) { line = idx; return true; }
+          return false;
+        });
+        setTimeout(function () { focusManuscriptAt(line); }, 60);
+      } else if (act === 'addsec') {
+        state.outline[i].sections.push({ id: uid(), title: '' });
+        renderChapters();
+        save();
+        var rows = $all('#chapterList .chapter[data-idx="' + i + '"] .section-title');
+        if (rows.length) rows[rows.length - 1].focus();
+      } else if (act === 'delsec') {
+        state.outline[i].sections.splice(parseInt(btn.dataset.sidx, 10), 1);
+        renderChapters();
+        save();
+      }
+    });
+
+    on(byId('chapterList'), 'input', function (e) {
+      var el = e.target;
+      if (el.classList.contains('chapter-title')) {
+        var i = parseInt(el.dataset.idx, 10);
+        state.outline[i].title = el.value;
+        save();
+        renderCover();
+      } else if (el.classList.contains('section-title')) {
+        var ci = parseInt(el.dataset.idx, 10);
+        var si = parseInt(el.dataset.sidx, 10);
+        state.outline[ci].sections[si].title = el.value;
+        save();
+      }
+    });
+
+    // 2번
+    on(byId('fileImport'), 'change', function (e) {
+      importFile(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    on(byId('btnLoadSample'), 'click', function () {
+      byId('f_manuscript').value = SAMPLE_MANUSCRIPT;
+      updateManuscriptViews();
+      save();
+      toast('샘플 원고를 불러왔어요');
+    });
+    on(byId('btnClearAll'), 'click', function () {
+      if (!byId('f_manuscript').value.trim()) { toast('이미 비어 있어요'); return; }
+      if (!confirm('원고를 모두 지울까요? 지운 원고는 되돌릴 수 없어요.')) return;
+      byId('f_manuscript').value = '';
+      state.suggestions = [];
+      updateManuscriptViews();
+      renderSuggestions();
+      save(true);
+      toast('원고를 비웠어요');
+    });
+    on(byId('btnCleanFormat'), 'click', cleanFormat);
+    on(byId('btnRuleProof'), 'click', runRuleProof);
+    on(byId('btnAIProof'), 'click', runAIProof);
+    on(byId('btnProofPrompt'), 'click', copyProofPrompt);
+    on(byId('btnAcceptAll'), 'click', acceptAll);
+    on(byId('btnRejectAll'), 'click', rejectAll);
+    on(byId('btnShowHandled'), 'click', function () {
+      var b = byId('btnShowHandled');
+      var pressed = b.getAttribute('aria-pressed') === 'true';
+      b.setAttribute('aria-pressed', pressed ? 'false' : 'true');
+      b.textContent = pressed ? '처리한 것 보기' : '처리한 것 숨기기';
+      renderSuggestions();
+    });
+
+    on(byId('f_manuscript'), 'input', debounce(function () {
+      updateManuscriptViews();
+      save();
+    }, 250));
+
+    on(byId('outlineList'), 'click', function (e) {
+      var b = e.target.closest('.outline-item');
+      if (!b) return;
+      focusManuscriptAt(parseInt(b.dataset.line, 10));
+    });
+
+    on(byId('optVoice'), 'change', function () {
+      byId('voiceBadge').textContent = byId('optVoice').checked ? '말투 유지 켜짐' : '말투 유지 꺼짐';
+      byId('voiceBadge').className = byId('optVoice').checked ? 'badge' : 'badge warn';
+    });
+
+    on(byId('suggList'), 'click', function (e) {
+      var b = e.target.closest('[data-act]');
+      if (!b) return;
+      handleSuggestionAction(b.dataset.act, b.dataset.id);
+    });
+
+    // 3번
+    Object.keys(LAYOUT_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      on(el, el.tagName === 'SELECT' ? 'change' : 'input', function () {
+        readLayout();
+        renderCover();
+        renderColophon();
+        save();
+      });
+    });
+    on(byId('l_preset'), 'change', function () {
+      var p = byId('l_preset').value;
+      var margins = {
+        A5: [20, 15, 18, 18], SHIN: [22, 18, 18, 18], B5: [22, 18, 20, 20],
+        SQ: [16, 16, 16, 16], KDP: [19, 15, 18, 18]
+      }[p];
+      if (margins) {
+        byId('l_mIn').value = margins[0];
+        byId('l_mOut').value = margins[1];
+        byId('l_mTop').value = margins[2];
+        byId('l_mBot').value = margins[3];
+      }
+      readLayout();
+      renderCover();
+      renderColophon();
+      save();
+    });
+
+    $all('#swatches .swatch').forEach(function (sw) {
+      on(sw, 'click', function () {
+        $all('#swatches .swatch').forEach(function (s) { s.classList.remove('active'); });
+        sw.classList.add('active');
+        state.layout.coverColor = sw.dataset.c;
+        renderCover();
+        save();
+      });
+    });
+
+    on(byId('c_backText'), 'input', function () {
+      state.layout.backText = byId('c_backText').value;
+      renderCover();
+      save();
+    });
+
+    on(byId('btnAICover'), 'click', generateCoverConcept);
+
+    on(byId('coverResult'), 'click', function (e) {
+      var b = e.target.closest('[data-act]');
+      var chip = e.target.closest('.color-chip');
+      if (chip) {
+        var color = chip.dataset.color;
+        state.layout.coverColor = color;
+        $all('#swatches .swatch').forEach(function (s) { s.classList.toggle('active', s.dataset.c === color); });
+        renderCover();
+        save();
+        toast('표지 색을 ' + color + ' 로 바꿨어요');
+        return;
+      }
+      if (!b) return;
+      var act = b.dataset.act;
+      var box = byId('coverResult');
+      if (act === 'useBack') {
+        byId('c_backText').value = box.dataset.back || '';
+        state.layout.backText = byId('c_backText').value;
+        renderCover();
+        save();
+        toast('뒷표지 소개글을 넣었어요');
+      } else if (act === 'useTitle') {
+        if (!box.dataset.title) return;
+        byId('f_title').value = box.dataset.title;
+        readPlan();
+        updateCoverTitles();
+        renderCover();
+        renderColophon();
+        save();
+        toast('제목을 바꿨어요');
+      } else if (act === 'copyImagePrompt') {
+        copyText(box.dataset.imagePrompt || '', '이미지 프롬프트를 복사했어요');
+      }
+    });
+
+    // 4번
+    Object.keys(COLOPHON_FIELDS).forEach(function (id) {
+      var el = byId(id);
+      if (!el) return;
+      on(el, el.tagName === 'SELECT' || el.type === 'date' ? 'change' : 'input', function () {
+        readColophon();
+        renderColophon();
+        renderCover();
+        save();
+      });
+    });
+    on(byId('btnCopyColophon'), 'click', function () { copyText(buildColophon(), '판권지를 복사했어요'); });
+    on(byId('btnAppendColophon'), 'click', function () {
+      var ms = byId('f_manuscript').value.replace(/\s+$/, '');
+      byId('f_manuscript').value = (ms ? ms + '\n\n---\n\n' : '') + buildColophon() + '\n';
+      updateManuscriptViews();
+      save();
+      toast('원고 맨 뒤에 판권지를 붙였어요');
+    });
+    on(byId('pubChecklist'), 'change', function (e) {
+      var inp = e.target;
+      if (inp.type !== 'checkbox') return;
+      var i = parseInt(inp.dataset.idx, 10);
+      state.checklist[i] = inp.checked;
+      var label = inp.closest('.chk');
+      if (label) label.classList.toggle('done', inp.checked);
+      updateChecklistProgress();
+      save();
+    });
+
+    // 5번
+    on(byId('btnDlTxt'), 'click', function () {
+      download(safeFileName('.txt'), manuscriptToPlain(), 'text/plain;charset=utf-8');
+      toast('TXT 파일로 내려받았어요');
+    });
+    on(byId('btnDlMd'), 'click', function () {
+      download(safeFileName('.md'), manuscriptToMarkdown(), 'text/markdown;charset=utf-8');
+      toast('Markdown 파일로 내려받았어요');
+    });
+    on(byId('btnDlHtml'), 'click', function () {
+      readLayout();
+      download(safeFileName('_인쇄용.html'), buildPrintHtml(), 'text/html;charset=utf-8');
+      toast('인쇄용 HTML을 내려받았어요. 브라우저에서 열고 인쇄 → PDF 저장을 누르세요.');
+    });
+    on(byId('btnSaveProject'), 'click', function () {
+      var data = serializeProject();
+      download(safeFileName('_프로젝트.json'), JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
+      save(true);
+      toast('프로젝트 파일을 저장했어요');
+    });
+    on(byId('fileProject'), 'change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var data = JSON.parse(String(reader.result || '{}'));
+          applyProject(data);
+          fillFormFromState();
+          renderChapters();
+          updateManuscriptViews();
+          renderSuggestions();
+          renderChecklist();
+          renderCover();
+          renderColophon();
+          updateExportStats();
+          save(true);
+          toast('프로젝트를 불러왔어요: ' + (state.plan.title || '제목 없음'));
+        } catch (err) {
+          toast('프로젝트 파일을 불러오지 못했어요: ' + (err.message || ''), true);
+        }
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+    on(byId('btnResetAll'), 'click', function () {
+      var btn = byId('btnResetAll');
+      if (!btn.dataset.confirm) {
+        btn.dataset.confirm = '1';
+        btn.textContent = '한 번 더 누르면 모두 지워져요';
+        setTimeout(function () {
+          delete btn.dataset.confirm;
+          btn.textContent = '빈 책으로 새로 시작';
+        }, 4000);
+        return;
+      }
+      delete btn.dataset.confirm;
+      btn.textContent = '빈 책으로 새로 시작';
+      try { localStorage.removeItem(PROJECT_KEY); } catch (e) {}
+      state = blankState();
+      state.colophon.date = todayISO();
+      fillFormFromState();
+      renderChapters();
+      renderSuggestions();
+      renderChecklist();
+      renderCover();
+      renderColophon();
+      updateManuscriptViews();
+      switchTab('plan');
+      save(true);
+      toast('빈 책으로 새로 시작해요');
+    });
+  }
+
+  /* ------------------------------------------------------------- 샘플 자료 */
+
+  var SAMPLE_OUTLINE = [
+    { title: 'AI, 어디서부터 시작할까요', summary: 'AI가 낯선 사람도 오늘 한 가지만 해보면 시작할 수 있다는 것을 보여 줍니다.', sections: ['AI는 생각보다 가까이 있어요', '처음 10분에 할 세 가지'] },
+    { title: '하루를 가볍게 하는 AI 습관', summary: '사진·메모·일정 정리를 AI로 가볍게 처리합니다.', sections: ['쌓인 사진 정리하기', '말로 하는 메모와 일정'] },
+    { title: '병원·여행·행정, 말로 해결하기', summary: '전화와 검색으로 지치던 일을 AI에게 정리시키는 방법.', sections: ['예약과 길 찾기', '정부 지원사업 찾아보기'] },
+    { title: '내 경험이 책이 되는 과정', summary: '쓴 글을 모아 한 권의 책으로 만드는 전체 흐름.', sections: ['하루 한 문단 쓰기', '목차에서 책으로'] }
+  ];
+
+  var SAMPLE_MANUSCRIPT = [
+    '1. AI, 어디서부터 시작할까요',
+    '',
+    '1.1. AI는 생각보다 가까이 있어요',
+    'AI라는 말을 들으면 거창한 연구실이 떠오릅니다. 그런데 우리가 매일 쓰는 검색창도, 사진을 정리해 주는 앱도 이미 AI예요.',
+    '',
+    '처음부터 모든 걸 배우려고 하면 금방 지칩니다. 오늘 한 가지만 해보는 편이 훨씬 오래갑니다. 이럴때 필요한 것이 작은 성공 경험이에요.',
+    '',
+    '1.2. 처음 10분에 할 세 가지',
+    '첫째, 스마트폰 사진첩에서 지울 사진을 골라 달라고 부탁하기. 둘째, 다음 주 일정을 정리해 달라고 하기. 셋째, 궁금한 것을 한 문장으로 물어보기.',
+    '',
+    '2. 하루를 가볍게 하는 AI 습관',
+    '',
+    '2.1. 쌓인 사진 정리하기',
+    '저장 공간이 가득 차면 휴대폰이 느려집니다 . 이럴때 AI에게 기준을 맡기면 정리가 훨씬 빨라집니다.',
+    '',
+    '2.2. 말로 하는 메모와 일정',
+    '머릿속에 떠오른 일은 그 자리에서 말해 두는 것이 가장 안전합니다.'
+  ].join('\n');
+
+  /* ------------------------------------------------------------- 시작 */
+
+  function init() {
+    var restored = restoreProject();
+
+    if (!state.plan.publisher) state.plan.publisher = '미아북스';
+    if (!state.colophon.date) state.colophon.date = todayISO();
+
+    fillFormFromState();
+    fillProviderSelect();
+    fillModelSelect(AI.getConfig().provider);
+    renderAIStatus();
+    renderChapters();
+    parseManuscriptView();
+    renderSuggestions();
+    renderChecklist();
+    renderCover();
+    renderColophon();
+    updateExportStats();
+    bindEvents();
+
+    try {
+      var lastTab = sessionStorage.getItem(TAB_KEY);
+      if (lastTab && document.getElementById('panel-' + lastTab) && restored) switchTab(lastTab);
+    } catch (e) {}
+
+    if (!restored) {
+      setHint(byId('outlineHint'), '책 제목과 독자를 적고 [AI 목차 자동 생성]을 누르면 목차가 생겨요. AI 키가 없으면 샘플로 먼저 둘러볼 수 있어요.');
+    }
+    markSaved();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
