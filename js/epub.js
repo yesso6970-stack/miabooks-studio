@@ -31,6 +31,21 @@
     return arr;
   }
 
+  function dataUrlBytes(dataUrl) {
+    var m = String(dataUrl || '').match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
+    if (!m) return new Uint8Array(0);
+    if (m[2]) {
+      var bin = atob(m[3]);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+    var txt = decodeURIComponent(m[3]);
+    var out = new Uint8Array(txt.length);
+    for (var j = 0; j < txt.length; j++) out[j] = txt.charCodeAt(j) & 255;
+    return out;
+  }
+
   function uuidLike(seed) {
     // crypto.randomUUID 가 있으면 그대로, 없으면 seed 기반 고정 UUID (RFC 4122 v4 형태)
     try {
@@ -231,6 +246,21 @@
       '    <link rel="stylesheet" type="text/css" href="../css/style.css"/>\n  </head>';
   }
 
+  function coverXhtml(b, coverHref) {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE html>',
+      '<html ' + XHTML_NS + '>',
+      '  ' + head('표지'),
+      '  <body class="cover-body">',
+      '    <section class="cover" epub:type="cover">',
+      '      <img src="../' + xmlEsc(coverHref) + '" alt="' + xmlEsc(b.title || '표지') + '"/>',
+      '    </section>',
+      '  </body>',
+      '</html>'
+    ].join('\n');
+  }
+
   function titlePageXhtml(b) {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
@@ -287,10 +317,13 @@
     ].filter(function (l) { return l !== ''; }).join('\n');
   }
 
-  function navXhtml(b, chapters) {
+  function navXhtml(b, chapters, coverImage) {
     var items = chapters.map(function (ch, i) {
       return '      <li><a href="text/ch' + String(i + 1).padStart(3, '0') + '.xhtml">' + xmlEsc(ch.title) + '</a></li>';
     }).join('\n');
+    var coverLandmark = coverImage
+      ? '        <li><a epub:type="cover" href="text/cover.xhtml">표지</a></li>\n'
+      : '';
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
@@ -306,7 +339,7 @@
       '    <nav epub:type="landmarks" hidden="hidden">',
       '      <h2>시작 위치</h2>',
       '      <ol>',
-      '        <li><a epub:type="titlepage" href="text/titlepage.xhtml">표제지</a></li>',
+      coverLandmark + '        <li><a epub:type="titlepage" href="text/titlepage.xhtml">표제지</a></li>',
       '        <li><a epub:type="copyright-page" href="text/copyright.xhtml">판권지</a></li>',
       '        <li><a epub:type="bodymatter" href="text/ch001.xhtml">본문</a></li>',
       '      </ol>',
@@ -316,9 +349,18 @@
     ].join('\n');
   }
 
-  function ncx(b, chapters, uid) {
+  function ncx(b, chapters, uid, coverImage) {
     var order = 0;
     var points = [];
+    if (coverImage) {
+      order += 1;
+      points.push(
+        '    <navPoint id="navPoint-' + order + '" playOrder="' + order + '">\n' +
+        '      <navLabel><text>표지</text></navLabel>\n' +
+        '      <content src="text/cover.xhtml"/>\n' +
+        '    </navPoint>'
+      );
+    }
     order += 1;
     points.push(
       '    <navPoint id="navPoint-' + order + '" playOrder="' + order + '">\n' +
@@ -352,18 +394,22 @@
     ].join('\n');
   }
 
-  function contentOpf(b, chapters, uid) {
+  function contentOpf(b, chapters, uid, coverImage) {
     var items = [
       '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
       '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
-      '    <item id="css" href="css/style.css" media-type="text/css"/>',
-      '    <item id="titlepage" href="text/titlepage.xhtml" media-type="application/xhtml+xml"/>',
-      '    <item id="copyright" href="text/copyright.xhtml" media-type="application/xhtml+xml"/>'
+      '    <item id="css" href="css/style.css" media-type="text/css"/>'
     ];
-    var spine = [
-      '    <itemref idref="titlepage"/>',
-      '    <itemref idref="copyright"/>'
-    ];
+    if (coverImage) {
+      items.push('    <item id="cover-image" href="' + xmlEsc(coverImage.href) + '" media-type="' + xmlEsc(coverImage.mime) + '" properties="cover-image"/>');
+      items.push('    <item id="coverpage" href="text/cover.xhtml" media-type="application/xhtml+xml"/>');
+    }
+    items.push('    <item id="titlepage" href="text/titlepage.xhtml" media-type="application/xhtml+xml"/>');
+    items.push('    <item id="copyright" href="text/copyright.xhtml" media-type="application/xhtml+xml"/>');
+    var spine = [];
+    if (coverImage) spine.push('    <itemref idref="coverpage"/>');
+    spine.push('    <itemref idref="titlepage"/>');
+    spine.push('    <itemref idref="copyright"/>');
     chapters.forEach(function (ch, i) {
       var id = 'ch' + String(i + 1).padStart(3, '0');
       items.push('    <item id="' + id + '" href="text/' + id + '.xhtml" media-type="application/xhtml+xml"/>');
@@ -421,7 +467,10 @@
     '.colophon { font-size: 0.9em; line-height: 1.9; page-break-before: always; }',
     '.colophon-title { font-size: 1.2em; margin: 1em 0 1em; letter-spacing: 0.08em; }',
     '.colophon p.cp { margin: 0 0 0.35em; }',
-    '.colophon p.rights { margin-top: 1.2em; }'
+    '.colophon p.rights { margin-top: 1.2em; }',
+    '.cover-body { margin: 0; padding: 0; }',
+    '.cover { margin: 0; padding: 0; text-align: center; page-break-after: always; }',
+    '.cover img { max-width: 100%; max-height: 100vh; object-fit: contain; }'
   ].join('\n');
 
   /* ------------------------------------------------------------ 조립 */
@@ -454,6 +503,21 @@
     var chapters = parseChapters(opts.manuscript);
     var docTitle = b.title;
 
+    var coverImage = null;
+    var coverOpt = opts.coverImage;
+    if (coverOpt && coverOpt.dataUrl) {
+      var cBytes = dataUrlBytes(coverOpt.dataUrl);
+      if (cBytes && cBytes.length) {
+        var ext = coverOpt.ext === 'png' ? 'png' : 'jpg';
+        coverImage = {
+          name: 'OEBPS/images/cover.' + ext,
+          href: 'images/cover.' + ext,
+          mime: coverOpt.mime || (ext === 'png' ? 'image/png' : 'image/jpeg'),
+          bytes: cBytes
+        };
+      }
+    }
+
     var files = [];
     // 1) mimetype — 반드시 첫 항목, 무압축(store), 여분 필드 없음
     files.push({ name: 'mimetype', data: enc('application/epub+zip') });
@@ -468,10 +532,14 @@
         '</container>'
       ].join('\n'))
     });
-    files.push({ name: 'OEBPS/content.opf', data: enc(contentOpf(b, chapters, uid)) });
-    files.push({ name: 'OEBPS/nav.xhtml', data: enc(navXhtml(b, chapters)) });
-    files.push({ name: 'OEBPS/toc.ncx', data: enc(ncx(b, chapters, uid)) });
+    files.push({ name: 'OEBPS/content.opf', data: enc(contentOpf(b, chapters, uid, coverImage)) });
+    files.push({ name: 'OEBPS/nav.xhtml', data: enc(navXhtml(b, chapters, coverImage)) });
+    files.push({ name: 'OEBPS/toc.ncx', data: enc(ncx(b, chapters, uid, coverImage)) });
     files.push({ name: 'OEBPS/css/style.css', data: enc(STYLE_CSS) });
+    if (coverImage) {
+      files.push({ name: coverImage.name, data: coverImage.bytes });
+      files.push({ name: 'OEBPS/text/cover.xhtml', data: enc(coverXhtml(b, coverImage.href)) });
+    }
     files.push({ name: 'OEBPS/text/titlepage.xhtml', data: enc(titlePageXhtml(b)) });
     files.push({ name: 'OEBPS/text/copyright.xhtml', data: enc(copyrightXhtml(b)) });
     chapters.forEach(function (ch, i) {
@@ -488,6 +556,7 @@
       bytes: zipBytes,
       uid: uid,
       chapters: chapters.length,
+      hasCover: !!coverImage,
       files: files.map(function (f) { return f.name; })
     };
   }

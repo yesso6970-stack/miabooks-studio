@@ -122,6 +122,41 @@
     el.style.color = kind === 'err' ? 'var(--bad)' : (kind === 'ok' ? 'var(--ok)' : '');
   }
 
+  /* ------------------------------------------------------------- 원고 글자 크기 (A− / A+) */
+
+  var FONT_SIZE_KEY = 'miabooks_editor_font_size';
+  var FONT_SIZE_MIN = 13, FONT_SIZE_MAX = 24, FONT_SIZE_DEFAULT = 15;
+
+  function loadEditorFontSize() {
+    try {
+      var v = parseInt(localStorage.getItem(FONT_SIZE_KEY), 10);
+      if (isFinite(v)) return clamp(v, FONT_SIZE_MIN, FONT_SIZE_MAX);
+    } catch (e) {}
+    return FONT_SIZE_DEFAULT;
+  }
+
+  var editorFontSize = loadEditorFontSize();
+
+  function applyEditorFontSize() {
+    document.documentElement.style.setProperty('--ms-font-size', editorFontSize + 'px');
+    var ta = byId('f_manuscript');
+    if (ta) ta.style.setProperty('--ms-font-size', editorFontSize + 'px');
+    var val = byId('msFontSizeVal');
+    if (val) val.textContent = editorFontSize + 'px';
+    var minus = byId('btnFontMinus');
+    var plus = byId('btnFontPlus');
+    if (minus) minus.disabled = editorFontSize <= FONT_SIZE_MIN;
+    if (plus) plus.disabled = editorFontSize >= FONT_SIZE_MAX;
+  }
+
+  function changeEditorFontSize(delta) {
+    var next = clamp(editorFontSize + delta, FONT_SIZE_MIN, FONT_SIZE_MAX);
+    if (next === editorFontSize) { applyEditorFontSize(); return; }
+    editorFontSize = next;
+    try { localStorage.setItem(FONT_SIZE_KEY, String(editorFontSize)); } catch (e) {}
+    applyEditorFontSize();
+  }
+
   /* ------------------------------------------------------------- 저장소 */
 
   var PROJECT_KEY = 'miabooks_editor_v2_project';
@@ -143,7 +178,10 @@
         preset: 'A5', paper: '0.125', pages: 160, bleed: 3,
         fontSize: 10.5, lineH: 1.75,
         mIn: 20, mOut: 15, mTop: 18, mBot: 18,
-        coverColor: '#500724', backText: ''
+        coverColor: '#500724', backText: '',
+        coverTemplate: 'solid', coverAccent: '#D4AF37', coverTextColor: '#FFFDF8',
+        coverFont: 'serif', coverTitleScale: 100, coverTitlePos: 'top',
+        coverImage: '', coverImageName: '', coverImageMode: 'front', coverImageDark: 0, coverImageIsFull: false
       },
       colophon: { date: '', price: '', isbnP: '', isbnE: '', reg: '', email: '' },
       checklist: {},
@@ -171,17 +209,32 @@
     saveBadgeTimer = setTimeout(function () { }, 1000);
   }
 
-  var persistProject = debounce(function () {
+  var quotaWarned = false;
+  function handleQuotaError() {
+    if (quotaWarned) return;
+    quotaWarned = true;
+    toast('표지 이미지가 커서 브라우저 자동 저장(localStorage) 공간이 모자랄 수 있어요. 화면에는 그대로 남아 있으니 [5번 → 프로젝트 JSON 저장]으로 파일로도 보관해 주세요.', true);
+  }
+
+  function tryPersist() {
     try {
-      var payload = serializeProject();
-      localStorage.setItem(PROJECT_KEY, JSON.stringify(payload));
+      localStorage.setItem(PROJECT_KEY, JSON.stringify(serializeProject()));
       markSaved();
-    } catch (e) { /* 저장 공간이 없으면 조용히 넘어감 */ }
+      quotaWarned = false;
+      return true;
+    } catch (e) {
+      handleQuotaError();
+      return false;
+    }
+  }
+
+  var persistProject = debounce(function () {
+    tryPersist();
   }, 400);
 
   function save(immediate) {
     if (immediate) {
-      try { localStorage.setItem(PROJECT_KEY, JSON.stringify(serializeProject())); markSaved(); } catch (e) {}
+      tryPersist();
       return;
     }
     persistProject();
@@ -509,6 +562,7 @@
     $all('#swatches .swatch').forEach(function (sw) {
       sw.classList.toggle('active', sw.dataset.c === state.layout.coverColor);
     });
+    syncCoverControls();
   }
 
   /* ------------------------------------------------------------- 목차 */
@@ -2132,6 +2186,77 @@
     return { pr: pr, spine: spine, totalW: totalW, totalH: totalH, l: l };
   }
 
+  var COVER_TEMPLATES = ['solid', 'gradient', 'band', 'frame', 'minimal'];
+  var TEMPLATE_DEFAULT_TEXT = {
+    solid: '#FFFDF8', gradient: '#FFFDF8', band: '#FFFDF8',
+    frame: '#3A1029', minimal: '#3A1029'
+  };
+  var FONT_SERIF = '"Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, Georgia, serif';
+  var FONT_SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif';
+  var COVER_MAX_W = 1800;
+  var COVER_MAX_H = 2400;
+
+  function safeColor(v, fallback) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : fallback;
+  }
+
+  function syncCoverControls() {
+    var l = state.layout;
+    if (COVER_TEMPLATES.indexOf(l.coverTemplate) < 0) l.coverTemplate = 'solid';
+    l.coverColor = safeColor(l.coverColor, '#500724');
+    l.coverAccent = safeColor(l.coverAccent, '#D4AF37');
+    l.coverTextColor = safeColor(l.coverTextColor, TEMPLATE_DEFAULT_TEXT[l.coverTemplate] || '#FFFDF8');
+    if (l.coverFont !== 'sans') l.coverFont = 'serif';
+    if (['top', 'center', 'bottom'].indexOf(l.coverTitlePos) < 0) l.coverTitlePos = 'top';
+    l.coverTitleScale = clamp(Math.round(num(l.coverTitleScale, 100)), 70, 140);
+    l.coverImageDark = clamp(Math.round(num(l.coverImageDark, 0)), 0, 70);
+    l.coverImageMode = l.coverImageMode === 'spread' ? 'spread' : 'front';
+    l.coverImageIsFull = !!l.coverImageIsFull;
+    l.coverImage = typeof l.coverImage === 'string' ? l.coverImage : '';
+    if (!l.coverImage) l.coverImageName = '';
+
+    var cc = byId('c_coverColor'); if (cc) cc.value = l.coverColor;
+    var cv = byId('c_coverColorVal'); if (cv) cv.textContent = l.coverColor.toUpperCase();
+    var ac = byId('c_coverAccent'); if (ac) ac.value = l.coverAccent;
+    var av = byId('c_coverAccentVal'); if (av) av.textContent = l.coverAccent.toUpperCase();
+    var tc = byId('c_coverTextColor'); if (tc) tc.value = l.coverTextColor;
+    var tv = byId('c_coverTextColorVal'); if (tv) tv.textContent = l.coverTextColor.toUpperCase();
+
+    $all('#swatches .swatch').forEach(function (sw) {
+      sw.classList.toggle('active', String(sw.dataset.c).toLowerCase() === l.coverColor.toLowerCase());
+    });
+    $all('#coverTemplates .tpl-card').forEach(function (b) {
+      var on = b.dataset.tpl === l.coverTemplate;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    var ff = byId('c_fontFamily'); if (ff) ff.value = l.coverFont;
+    var ts = byId('c_titleScale'); if (ts) ts.value = String(l.coverTitleScale);
+    var tsv = byId('c_titleScaleVal'); if (tsv) tsv.textContent = l.coverTitleScale + '%';
+    $all('#coverTitlePos .seg-btn').forEach(function (b) {
+      var on = b.dataset.pos === l.coverTitlePos;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $all('#coverImgMode .seg-btn').forEach(function (b) {
+      var on = b.dataset.mode === l.coverImageMode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var dk = byId('c_imgDark'); if (dk) dk.value = String(l.coverImageDark);
+    var dkv = byId('c_imgDarkVal'); if (dkv) dkv.textContent = l.coverImageDark + '%';
+    var full = byId('c_imgFull'); if (full) full.checked = l.coverImageIsFull;
+    var info = byId('coverImgInfo');
+    if (info) {
+      info.classList.toggle('hidden', !l.coverImage);
+      if (l.coverImage) {
+        var nm = byId('coverImgName'); if (nm) nm.textContent = l.coverImageName || '내 표지 이미지';
+        var sz = byId('coverImgSize'); if (sz) sz.textContent = '약 ' + Math.max(1, Math.round(l.coverImage.length * 0.75 / 1024)) + 'KB';
+      }
+    }
+    var clr = byId('btnClearCoverImg'); if (clr) clr.disabled = !l.coverImage;
+  }
+
   function renderCover() {
     var n = layoutNumbers();
     byId('spSize').textContent = n.pr.w + '×' + n.pr.h;
@@ -2140,14 +2265,31 @@
     byId('spreadNote').textContent = '도련 ' + n.l.bleed + 'mm 포함 펼침표지 ' + n.totalW.toFixed(1) + ' × ' + n.totalH.toFixed(1) + ' mm · 책등 ' + n.spine.toFixed(1) + 'mm';
 
     var spread = byId('coverSpread');
+    var l = state.layout;
     spread.style.aspectRatio = n.totalW + ' / ' + n.totalH;
     var spinePct = clamp((n.spine / n.totalW) * 100, 1.2, 12);
     byId('cbSpine').style.width = spinePct + '%';
 
-    var color = state.layout.coverColor || '#500724';
-    byId('cbBack').style.background = color;
-    byId('cbFront').style.background = color;
-    byId('cbSpine').style.background = shadeHex(color, -16);
+    // 템플릿·글자 설정은 CSS 변수로, 색·템플릿·글씨체·배치를 한곳에서 바꾼다
+    spread.style.setProperty('--cov-bg', l.coverColor || '#500724');
+    spread.style.setProperty('--cov-accent', l.coverAccent || '#D4AF37');
+    spread.style.setProperty('--cov-text', l.coverTextColor || '#FFFDF8');
+    spread.style.setProperty('--cov-scale', String(clamp(num(l.coverTitleScale, 100), 70, 140) / 100));
+    spread.dataset.tpl = COVER_TEMPLATES.indexOf(l.coverTemplate) >= 0 ? l.coverTemplate : 'solid';
+    spread.dataset.pos = ['top', 'center', 'bottom'].indexOf(l.coverTitlePos) >= 0 ? l.coverTitlePos : 'top';
+    spread.dataset.font = l.coverFont === 'sans' ? 'sans' : 'serif';
+
+    // 내 표지 이미지 (앞표지 / 전체 펼침표지 / 어둡기 / 완성본)
+    var hasImg = !!l.coverImage;
+    var useSpread = hasImg && l.coverImageMode === 'spread';
+    var useFront = hasImg && !useSpread;
+    var dark = clamp(num(l.coverImageDark, 0), 0, 70) / 100;
+    spread.classList.toggle('has-spread-img', useSpread);
+    byId('cbFront').classList.toggle('has-front-img', useFront);
+    spread.classList.toggle('is-full', hasImg && !!l.coverImageIsFull);
+    var overlay = 'linear-gradient(rgba(0,0,0,' + dark + '), rgba(0,0,0,' + dark + ')), url("' + (l.coverImage || '') + '")';
+    byId('coverSpreadImg').style.backgroundImage = useSpread ? overlay : 'none';
+    byId('coverFrontImg').style.backgroundImage = useFront ? overlay : 'none';
 
     byId('cbSpine').textContent = (state.plan.title || '책 제목').slice(0, 24);
     byId('pvTitle').textContent = state.plan.title || '책 제목';
@@ -2184,6 +2326,435 @@
     var g = clamp(((n >> 8) & 255) + pct, 0, 255);
     var b = clamp((n & 255) + pct, 0, 255);
     return '#' + [r, g, b].map(function (x) { return Math.round(x).toString(16).padStart(2, '0'); }).join('');
+  }
+
+  /* ---------------------------------------------------- 표지 이미지·캔버스 렌더 */
+
+  var coverImgEl = null;
+  var coverImgSrc = '';
+
+  function loadCoverImageEl(src, cb) {
+    if (!src) { cb(null); return; }
+    if (coverImgEl && coverImgSrc === src && coverImgEl.complete && coverImgEl.naturalWidth) { cb(coverImgEl); return; }
+    var img = new Image();
+    img.onload = function () { coverImgEl = img; coverImgSrc = src; cb(img); };
+    img.onerror = function () { cb(null); };
+    img.src = src;
+  }
+
+  function handleCoverImageFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) {
+      toast('이미지 파일(JPG·PNG·WebP)만 올릴 수 있어요.', true);
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () { toast('이미지를 읽지 못했어요. 다른 파일로 다시 시도해 주세요.', true); };
+    reader.onload = function () {
+      var dataUrl = String(reader.result || '');
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          var scale = Math.min(1, COVER_MAX_W / w, COVER_MAX_H / h);
+          var outW = Math.max(1, Math.round(w * scale));
+          var outH = Math.max(1, Math.round(h * scale));
+          var out = dataUrl;
+          if (scale < 1) {
+            var cv = document.createElement('canvas');
+            cv.width = outW; cv.height = outH;
+            var cx = cv.getContext('2d');
+            cx.fillStyle = '#FFFFFF';
+            cx.fillRect(0, 0, outW, outH);
+            cx.imageSmoothingQuality = 'high';
+            cx.drawImage(img, 0, 0, outW, outH);
+            out = cv.toDataURL('image/jpeg', 0.85);
+          }
+          state.layout.coverImage = out;
+          state.layout.coverImageName = file.name || '내 표지 이미지';
+          coverImgEl = img;
+          coverImgSrc = out;
+          syncCoverControls();
+          renderCover();
+          save();
+          toast('표지 이미지를 넣었어요' + (scale < 1 ? ' (가로 1800px 이하로 줄였어요)' : ''));
+        } catch (err) {
+          toast('이미지를 표지에 넣지 못했어요: ' + (err.message || ''), true);
+        }
+      };
+      img.onerror = function () { toast('이미지 파일을 열지 못했어요. JPG·PNG 파일로 다시 시도해 주세요.', true); };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearCoverImage() {
+    state.layout.coverImage = '';
+    state.layout.coverImageName = '';
+    coverImgEl = null;
+    coverImgSrc = '';
+    var inp = byId('c_coverImage'); if (inp) inp.value = '';
+    syncCoverControls();
+    renderCover();
+    save();
+    toast('표지 이미지를 지웠어요');
+  }
+
+  function dataUrlBytes(dataUrl) {
+    var m = String(dataUrl || '').match(/^data:([^;,]+)?(;base64)?,([\s\S]*)$/);
+    if (!m) return new Uint8Array(0);
+    if (m[2]) {
+      var bin = atob(m[3]);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return arr;
+    }
+    var txt = decodeURIComponent(m[3]);
+    var out = new Uint8Array(txt.length);
+    for (var j = 0; j < txt.length; j++) out[j] = txt.charCodeAt(j) & 255;
+    return out;
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+    var lines = [];
+    var paras = String(text || '').split(/\n+/);
+    paras.forEach(function (para) {
+      var t = para.trim();
+      if (!t) return;
+      var words = t.split(/\s+/);
+      var line = '';
+      words.forEach(function (word) {
+        var test = line ? line + ' ' + word : word;
+        if (ctx.measureText(test).width <= maxWidth) { line = test; return; }
+        if (line) { lines.push(line); line = ''; }
+        var cur = '';
+        for (var i = 0; i < word.length; i++) {
+          var ch = word.charAt(i);
+          if (!cur || ctx.measureText(cur + ch).width <= maxWidth) cur += ch;
+          else { lines.push(cur); cur = ch; }
+        }
+        line = cur;
+      });
+      if (line) lines.push(line);
+    });
+    if (maxLines && lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      var last = lines[maxLines - 1];
+      while (last.length && ctx.measureText(last + '…').width > maxWidth) last = last.slice(0, -1);
+      lines[maxLines - 1] = last + '…';
+    }
+    return lines;
+  }
+
+  function drawImageCoverFit(ctx, img, x, y, w, h) {
+    var iw = img.naturalWidth || img.width || 0;
+    var ih = img.naturalHeight || img.height || 0;
+    if (!iw || !ih) return;
+    var sr = iw / ih, tr = w / h;
+    var sx, sy, sw, sh;
+    if (sr > tr) { sw = ih * tr; sh = ih; sx = (iw - sw) / 2; sy = 0; }
+    else { sw = iw; sh = iw / tr; sx = 0; sy = (ih - sh) / 2; }
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  }
+
+  function coverMetrics(mode) {
+    var n = layoutNumbers();
+    var pr = n.pr, l = n.l, bleed = l.bleed;
+    var W, H;
+    if (mode === 'spread') { W = 1800; H = Math.round(1800 * n.totalH / n.totalW); }
+    else { W = 1200; H = Math.round(1200 * (pr.h + bleed * 2) / (pr.w + bleed)); }
+    return { W: W, H: H, pr: pr, l: l, bleed: bleed, spineMm: n.spine, totalW: n.totalW, totalH: n.totalH };
+  }
+
+  function buildCoverCanvas(mode, img) {
+    mode = mode === 'front' ? 'front' : 'spread';
+    var m = coverMetrics(mode);
+    var W = m.W, H = m.H, l = m.l, pr = m.pr, bleed = m.bleed;
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    var tpl = COVER_TEMPLATES.indexOf(l.coverTemplate) >= 0 ? l.coverTemplate : 'solid';
+    var bg = l.coverColor || '#500724';
+    var accent = l.coverAccent || '#D4AF37';
+    var textColor = l.coverTextColor || '#FFFDF8';
+    var scale = clamp(num(l.coverTitleScale, 100), 70, 140) / 100;
+    var fontFamily = l.coverFont === 'sans' ? FONT_SANS : FONT_SERIF;
+    var pos = l.coverTitlePos || 'top';
+    var hasImg = !!img && !!l.coverImage;
+    var imgMode = l.coverImageMode === 'spread' ? 'spread' : 'front';
+    var isFull = hasImg && !!l.coverImageIsFull;
+    var dark = clamp(num(l.coverImageDark, 0), 0, 70) / 100;
+
+    var spinePx = mode === 'spread' ? Math.max(2, Math.round((m.spineMm / m.totalW) * W)) : 0;
+    var faceW = mode === 'spread' ? (W - spinePx) / 2 : W;
+    var backX = 0;
+    var spineX = faceW;
+    var frontX = mode === 'spread' ? faceW + spinePx : 0;
+    var spreadImageActive = hasImg && imgMode === 'spread' && mode === 'spread';
+
+    function setFont(px, weight, family) {
+      ctx.font = (weight || 400) + ' ' + Math.max(1, px).toFixed(1) + 'px ' + (family || fontFamily);
+    }
+
+    function drawLines(lines, x, y, lh, color, alpha) {
+      ctx.save();
+      ctx.fillStyle = color;
+      if (alpha != null) ctx.globalAlpha = alpha;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      lines.forEach(function (line, i) { ctx.fillText(line, x, y + i * lh); });
+      ctx.restore();
+    }
+
+    function fillTemplate(x, w, isSpine) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, 0, w, H); ctx.clip();
+      if (tpl === 'gradient') {
+        var g = isSpine ? ctx.createLinearGradient(x, 0, x, H) : ctx.createLinearGradient(x, 0, x + w, H);
+        g.addColorStop(0, bg); g.addColorStop(1, accent);
+        ctx.fillStyle = g; ctx.fillRect(x, 0, w, H);
+      } else if (tpl === 'band') {
+        ctx.fillStyle = bg; ctx.fillRect(x, 0, w, H);
+        ctx.fillStyle = accent;
+        ctx.fillRect(x, H * 0.62, w, H * 0.016);
+        ctx.fillRect(x, H * 0.66, w, H * 0.34);
+      } else if (tpl === 'frame') {
+        ctx.fillStyle = '#FFFDF8'; ctx.fillRect(x, 0, w, H);
+        var u = Math.max(1, W / 560);
+        ctx.strokeStyle = bg; ctx.lineWidth = Math.max(2, u * 2);
+        ctx.strokeRect(x + u, u, w - u * 2, H - u * 2);
+        ctx.strokeStyle = accent; ctx.lineWidth = Math.max(1, u);
+        ctx.strokeRect(x + u * 2.6, u * 2.6, w - u * 5.2, H - u * 5.2);
+        ctx.strokeRect(x + u * 10.6, u * 10.6, w - u * 21.2, H - u * 21.2);
+      } else if (tpl === 'minimal') {
+        ctx.fillStyle = '#FBF8F1'; ctx.fillRect(x, 0, w, H);
+        if (!isSpine) {
+          ctx.fillStyle = accent;
+          ctx.fillRect(x + w * 0.16, H * 0.16, w * 0.68, Math.max(2, H * 0.004));
+        }
+      } else {
+        ctx.fillStyle = bg; ctx.fillRect(x, 0, w, H);
+      }
+      ctx.restore();
+    }
+
+    function drawBarcode(x, maxW) {
+      var isbnEl = byId('k_isbnP');
+      var priceEl = byId('k_price');
+      var isbn = (isbnEl && isbnEl.value.trim()) || '979-11-00000-00-0';
+      var price = (priceEl && priceEl.value.trim()) || '15,000원';
+      var bw = Math.min(maxW, faceW * 0.42);
+      var bh = H * 0.1;
+      var y = H - H * 0.032 - bh;
+      var bpad = bw * 0.055;
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(x, y, bw, bh);
+      var barsH = bh * 0.4;
+      var unit = Math.max(1, (bw - bpad * 2) / 90);
+      var end = x + bw - bpad;
+      ctx.fillStyle = '#111111';
+      for (var bx0 = x + bpad; bx0 < end; bx0 += unit * 6) {
+        ctx.fillRect(bx0, y + bpad * 0.7, Math.min(unit, end - bx0), barsH);
+        if (bx0 + unit * 2 < end) ctx.fillRect(bx0 + unit * 2, y + bpad * 0.7, Math.min(unit * 2, end - (bx0 + unit * 2)), barsH);
+      }
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      var ty = y + bpad * 0.7 + barsH + bh * 0.05;
+      setFont(faceW * 0.028, 700, FONT_SANS);
+      ctx.fillText('ISBN ' + isbn, x + bw / 2, ty);
+      setFont(faceW * 0.024, 600, FONT_SANS);
+      ctx.fillText(price, x + bw / 2, ty + bh * 0.2);
+      ctx.restore();
+    }
+
+    function drawBack(x) {
+      var padX = faceW * (tpl === 'frame' ? 0.062 : 0.045);
+      var padTop = H * (tpl === 'minimal' ? 0.062 : (tpl === 'frame' ? 0.046 : 0.032));
+      var innerW = faceW - padX * 2;
+      if (!isFull) {
+        var kickerPx = faceW * 0.028;
+        var backPx = faceW * 0.032;
+        var lightTpl = (tpl === 'frame' || tpl === 'minimal');
+        ctx.save();
+        ctx.globalAlpha = lightTpl ? 0.72 : 0.9;
+        setFont(kickerPx, 500);
+        ctx.fillStyle = lightTpl ? textColor : accent;
+        ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+        ctx.fillText('지은이의 말', x + padX, padTop);
+        ctx.restore();
+
+        var backText = (byId('c_backText') && byId('c_backText').value) || '뒷표지 소개글이 여기에 들어갑니다.';
+        var barcodeTop = H - H * 0.032 - H * 0.1;
+        var textTop = padTop + kickerPx * 1.8;
+        var avail = barcodeTop - textTop - H * 0.02;
+        setFont(backPx, 400);
+        var maxLines = Math.max(1, Math.floor(avail / (backPx * 1.55)));
+        var backLines = wrapCanvasText(ctx, backText, innerW, maxLines);
+        drawLines(backLines, x + padX, textTop, backPx * 1.55, textColor, 0.95);
+      }
+      drawBarcode(x + padX, innerW);
+    }
+
+    function drawSpine(x) {
+      if (isFull) return;
+      var title = (state.plan.title || '책 제목').slice(0, 24);
+      var fs = Math.max(6, Math.min(spinePx * 0.5, faceW * 0.032));
+      setFont(fs, 700);
+      ctx.save();
+      ctx.fillStyle = textColor;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      var chars = title.split('');
+      var step = fs * 1.12;
+      var maxChars = Math.max(1, Math.floor((H - 16) / step));
+      if (chars.length > maxChars) chars = chars.slice(0, maxChars);
+      var startY = Math.max(6, (H - chars.length * step) / 2);
+      var cx = x + spinePx / 2;
+      chars.forEach(function (ch, i) { ctx.fillText(ch, cx, startY + i * step); });
+      ctx.restore();
+    }
+
+    function drawFront(x, withImage) {
+      var isFrame = tpl === 'frame';
+      var padX = faceW * (isFrame ? 0.062 : 0.045);
+      var padTop = H * (tpl === 'minimal' ? 0.072 : (isFrame ? 0.05 : 0.032));
+      var padBottom = H * 0.035;
+      var innerW = faceW - padX * 2;
+
+      if (withImage && hasImg) {
+        drawImageCoverFit(ctx, img, x, 0, faceW, H);
+        if (dark > 0) { ctx.fillStyle = 'rgba(0,0,0,' + dark + ')'; ctx.fillRect(x, 0, faceW, H); }
+      }
+      if (isFull) return;
+
+      var title = state.plan.title || '책 제목';
+      var sub = state.plan.sub || '';
+      var kicker = (state.plan.genre || '책') + ' · ' + (state.plan.publisher || '미아북스');
+      var author = state.plan.author ? state.plan.author + ' 지음' : '';
+      var lightTpl = (tpl === 'frame' || tpl === 'minimal');
+      var kColor = lightTpl ? textColor : accent;
+
+      var kickerPx = faceW * 0.029;
+      var titlePx = faceW * 0.072 * scale;
+      var subPx = faceW * 0.035;
+      var smallPx = faceW * 0.033;
+
+      setFont(kickerPx, 500);
+      var kickerLines = wrapCanvasText(ctx, kicker, innerW, 1);
+      setFont(titlePx, 700);
+      var titleLines = wrapCanvasText(ctx, title, innerW, 4);
+      var subLines = [];
+      if (sub) { setFont(subPx, 400); subLines = wrapCanvasText(ctx, sub, innerW, 2); }
+
+      var gap = faceW * 0.018;
+      var kickerH = kickerPx * 1.2;
+      var titleLH = titlePx * 1.32;
+      var subLH = subPx * 1.45;
+      var blockH = kickerH + gap + titleLines.length * titleLH + (subLines.length ? gap + subLines.length * subLH : 0);
+      var bottomH = smallPx * 1.4;
+      var topY;
+      if (pos === 'center') topY = (H - blockH) / 2;
+      else if (pos === 'bottom') topY = H - padBottom - bottomH - gap * 2 - blockH;
+      else topY = padTop;
+      topY = Math.max(H * 0.03, topY);
+
+      ctx.save();
+      ctx.globalAlpha = lightTpl ? 0.72 : 0.9;
+      setFont(kickerPx, 500);
+      drawLines(kickerLines, x + padX, topY, kickerH, kColor, null);
+      ctx.restore();
+
+      var ty = topY + kickerH + gap;
+      setFont(titlePx, 700);
+      drawLines(titleLines, x + padX, ty, titleLH, textColor, 1);
+      ty += titleLines.length * titleLH;
+      if (subLines.length) {
+        ty += gap;
+        setFont(subPx, 400);
+        drawLines(subLines, x + padX, ty, subLH, textColor, 0.9);
+      }
+
+      var by = H - padBottom - bottomH;
+      ctx.save();
+      ctx.fillStyle = textColor; ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      setFont(smallPx, 500);
+      ctx.fillText(author, x + padX, by);
+      ctx.textAlign = 'right';
+      setFont(smallPx * 0.95, 800);
+      ctx.fillText('MIA BOOKS', x + faceW - padX, by);
+      ctx.restore();
+    }
+
+    function drawSpreadImageFrontCrop() {
+      var offW = 2400;
+      var offH = Math.round(offW * m.totalH / m.totalW);
+      var off = document.createElement('canvas');
+      off.width = offW; off.height = offH;
+      var o = off.getContext('2d');
+      drawImageCoverFit(o, img, 0, 0, offW, offH);
+      var startFrac = (pr.w + bleed + m.spineMm) / m.totalW;
+      var wFrac = (pr.w + bleed) / m.totalW;
+      ctx.drawImage(off, offW * startFrac, 0, offW * wFrac, offH, 0, 0, W, H);
+    }
+
+    if (spreadImageActive) {
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      drawImageCoverFit(ctx, img, 0, 0, W, H);
+      if (dark > 0) { ctx.fillStyle = 'rgba(0,0,0,' + dark + ')'; ctx.fillRect(0, 0, W, H); }
+      drawBack(backX);
+      drawSpine(spineX);
+      drawFront(frontX, false);
+    } else if (mode === 'spread') {
+      fillTemplate(backX, faceW, false);
+      fillTemplate(spineX, spinePx, true);
+      fillTemplate(frontX, faceW, false);
+      drawBack(backX);
+      drawSpine(spineX);
+      drawFront(frontX, hasImg && imgMode === 'front');
+    } else {
+      fillTemplate(0, faceW, false);
+      if (hasImg && imgMode === 'spread') {
+        drawSpreadImageFrontCrop();
+        if (dark > 0) { ctx.fillStyle = 'rgba(0,0,0,' + dark + ')'; ctx.fillRect(0, 0, W, H); }
+        drawFront(0, false);
+      } else {
+        drawFront(0, hasImg && imgMode === 'front');
+      }
+    }
+
+    return cv;
+  }
+
+  function coverDataUrl(mode, img, mime, quality) {
+    try {
+      return buildCoverCanvas(mode, img).toDataURL(mime || 'image/png', quality);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function exportCoverPng() {
+    readLayout();
+    var btn = byId('btnDlCoverPng');
+    if (btn) btn.disabled = true;
+    loadCoverImageEl(state.layout.coverImage, function (img) {
+      if (btn) btn.disabled = false;
+      var cv;
+      try { cv = buildCoverCanvas('spread', img); }
+      catch (e) { toast('펼침표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
+      var name = safeFileName('_펼침표지.png');
+      if (cv.toBlob) {
+        cv.toBlob(function (blob) {
+          if (!blob) { toast('PNG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
+          download(name, blob, 'image/png');
+          toast('펼침표지 PNG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px)');
+        }, 'image/png');
+      } else {
+        download(name, dataUrlBytes(cv.toDataURL('image/png')), 'image/png');
+        toast('펼침표지 PNG를 내려받았어요');
+      }
+    });
   }
 
   function updateCoverTitles() {
@@ -2417,12 +2988,13 @@
     return head + body.trim() + '\n\n---\n\n```\n' + buildColophon() + '\n```\n';
   }
 
-  function buildPrintHtml() {
+  function buildPrintHtml(coverImgEl) {
     var p = state.plan;
     var n = layoutNumbers();
     var l = n.l;
     var colophon = buildColophon();
     var title = p.title || '제목 미정';
+    var coverSrc = coverDataUrl('front', coverImgEl || null, 'image/jpeg', 0.88);
 
     var lines = (state.manuscript || '').split(/\r?\n/);
     var bodyHtml = '';
@@ -2455,10 +3027,13 @@
 
     var css = [
       '@page { size: ' + n.pr.w + 'mm ' + n.pr.h + 'mm; margin: ' + l.mTop + 'mm ' + l.mOut + 'mm ' + l.mBot + 'mm ' + l.mIn + 'mm; }',
+      '@page cover { size: ' + n.pr.w + 'mm ' + n.pr.h + 'mm; margin: 0; }',
       '* { box-sizing: border-box; }',
       'html, body { margin: 0; padding: 0; height: 100%; }',
       'body { font-family: "Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, AppleMyungjo, Georgia, serif;',
       '  font-size: ' + l.fontSize + 'pt; line-height: ' + l.lineH + '; color: #111; word-break: keep-all; }',
+      '.coverpage { page: cover; page-break-after: always; width: ' + n.pr.w + 'mm; height: ' + n.pr.h + 'mm; overflow: hidden; }',
+      '.coverpage img { display: block; width: 100%; height: 100%; object-fit: cover; }',
       '.titlepage { page-break-after: always; text-align: center; height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 6mm; box-sizing: border-box; }',
       '.titlepage .kicker { font-size: 9pt; letter-spacing: .24em; color: #555; }',
       '.titlepage .block { margin-top: 30%; }',
@@ -2480,6 +3055,7 @@
       '<html lang="ko"><head><meta charset="utf-8">',
       '<title>' + esc(title) + '</title>',
       '<style>' + css + '</style></head><body>',
+      coverSrc ? '<section class="coverpage"><img src="' + esc(coverSrc) + '" alt="앞표지 — ' + esc(title) + '"></section>' : '',
       '<section class="titlepage">',
       '<div class="kicker">' + esc((p.publisher || '미아북스')) + '</div>',
       '<div class="block">',
@@ -2514,22 +3090,26 @@
     var year = (c.date || '').slice(0, 4) || String(new Date().getFullYear());
     var rights = '© ' + year + ' ' + (p.author || '지은이') + '. All rights reserved. ' +
       '이 책의 전부 또는 일부를 무단으로 복제·배포하거나 상업적으로 이용, AI 학습에 사용할 수 없습니다.';
-    var res = window.MiaEpub.build({
-      title: p.title,
-      sub: p.sub,
-      author: p.author,
-      publisher: p.publisher || '미아북스',
-      genre: p.genre,
-      description: state.layout.backText || '',
-      date: c.date,
-      isbn: c.isbnE || c.isbnP || '',
-      rights: rights,
-      colophonText: buildColophon(),
-      manuscript: state.manuscript
+    loadCoverImageEl(state.layout.coverImage, function (img) {
+      var coverSrc = coverDataUrl('front', img, 'image/jpeg', 0.9);
+      var res = window.MiaEpub.build({
+        title: p.title,
+        sub: p.sub,
+        author: p.author,
+        publisher: p.publisher || '미아북스',
+        genre: p.genre,
+        description: state.layout.backText || '',
+        date: c.date,
+        isbn: c.isbnE || c.isbnP || '',
+        rights: rights,
+        colophonText: buildColophon(),
+        manuscript: state.manuscript,
+        coverImage: coverSrc ? { dataUrl: coverSrc, ext: 'jpg', mime: 'image/jpeg' } : null
+      });
+      download(safeFileName('.epub'), res.blob, 'application/epub+zip');
+      updateExportStats();
+      toast('EPUB 3 전자책을 내려받았어요 (장 ' + res.chapters + '개 · 파일 ' + res.files.length + '개' + (res.hasCover ? ' · 표지 포함' : '') + ')');
     });
-    download(safeFileName('.epub'), res.blob, 'application/epub+zip');
-    updateExportStats();
-    toast('EPUB 3 전자책을 내려받았어요 (장 ' + res.chapters + '개 · 파일 ' + res.files.length + '개)');
   }
 
   /* ------------------------------------------------------------- 공통 오류 */
@@ -2575,6 +3155,10 @@
     on(byId('btnSaveKey'), 'click', saveKeyFromModal);
     on(byId('btnTestKey'), 'click', testKey);
     on(byId('btnDeleteKey'), 'click', deleteKeyFromModal);
+
+    // 2번 · 원고 글자 크기 A− / A+
+    on(byId('btnFontMinus'), 'click', function () { changeEditorFontSize(-1); });
+    on(byId('btnFontPlus'), 'click', function () { changeEditorFontSize(1); });
 
     // 1번
     Object.keys(PLAN_FIELDS).forEach(function (id) {
@@ -2772,13 +3356,114 @@
 
     $all('#swatches .swatch').forEach(function (sw) {
       on(sw, 'click', function () {
-        $all('#swatches .swatch').forEach(function (s) { s.classList.remove('active'); });
-        sw.classList.add('active');
         state.layout.coverColor = sw.dataset.c;
+        syncCoverControls();
         renderCover();
         save();
       });
     });
+
+    function onCoverControl(id, evName, fn) {
+      var el = byId(id);
+      if (el) on(el, evName, fn);
+    }
+
+    onCoverControl('c_coverColor', 'input', function () {
+      state.layout.coverColor = safeColor(byId('c_coverColor').value, state.layout.coverColor);
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+    onCoverControl('c_coverAccent', 'input', function () {
+      state.layout.coverAccent = safeColor(byId('c_coverAccent').value, state.layout.coverAccent);
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+    onCoverControl('c_coverTextColor', 'input', function () {
+      state.layout.coverTextColor = safeColor(byId('c_coverTextColor').value, state.layout.coverTextColor);
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+
+    on(byId('coverTextPresets'), 'click', function (e) {
+      var b = e.target.closest('[data-textc]');
+      if (!b) return;
+      state.layout.coverTextColor = safeColor(b.dataset.textc, state.layout.coverTextColor);
+      syncCoverControls();
+      renderCover();
+      save();
+      toast('글자색을 바꿨어요');
+    });
+
+    on(byId('coverTemplates'), 'click', function (e) {
+      var b = e.target.closest('[data-tpl]');
+      if (!b) return;
+      var prev = state.layout.coverTemplate;
+      var next = b.dataset.tpl;
+      if (COVER_TEMPLATES.indexOf(next) < 0 || prev === next) return;
+      if (String(state.layout.coverTextColor).toLowerCase() === String(TEMPLATE_DEFAULT_TEXT[prev] || '').toLowerCase()) {
+        state.layout.coverTextColor = TEMPLATE_DEFAULT_TEXT[next] || state.layout.coverTextColor;
+      }
+      state.layout.coverTemplate = next;
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+
+    onCoverControl('c_fontFamily', 'change', function () {
+      state.layout.coverFont = byId('c_fontFamily').value === 'sans' ? 'sans' : 'serif';
+      renderCover();
+      save();
+    });
+
+    onCoverControl('c_titleScale', 'input', function () {
+      state.layout.coverTitleScale = clamp(Math.round(num(byId('c_titleScale').value, 100)), 70, 140);
+      var v = byId('c_titleScaleVal'); if (v) v.textContent = state.layout.coverTitleScale + '%';
+      renderCover();
+      save();
+    });
+
+    on(byId('coverTitlePos'), 'click', function (e) {
+      var b = e.target.closest('[data-pos]');
+      if (!b) return;
+      state.layout.coverTitlePos = ['top', 'center', 'bottom'].indexOf(b.dataset.pos) >= 0 ? b.dataset.pos : 'top';
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+
+    on(byId('c_coverImage'), 'change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (file) handleCoverImageFile(file);
+      e.target.value = '';
+    });
+
+    on(byId('coverImgMode'), 'click', function (e) {
+      var b = e.target.closest('[data-mode]');
+      if (!b) return;
+      state.layout.coverImageMode = b.dataset.mode === 'spread' ? 'spread' : 'front';
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+
+    onCoverControl('c_imgDark', 'input', function () {
+      state.layout.coverImageDark = clamp(Math.round(num(byId('c_imgDark').value, 0)), 0, 70);
+      var v = byId('c_imgDarkVal'); if (v) v.textContent = state.layout.coverImageDark + '%';
+      renderCover();
+      save();
+    });
+
+    onCoverControl('c_imgFull', 'change', function () {
+      state.layout.coverImageIsFull = !!byId('c_imgFull').checked;
+      renderCover();
+      save();
+    });
+
+    on(byId('btnClearCoverImg'), 'click', clearCoverImage);
+    on(byId('btnDlCoverPng'), 'click', exportCoverPng);
 
     on(byId('c_backText'), 'input', function () {
       state.layout.backText = byId('c_backText').value;
@@ -2793,8 +3478,8 @@
       var chip = e.target.closest('.color-chip');
       if (chip) {
         var color = chip.dataset.color;
-        state.layout.coverColor = color;
-        $all('#swatches .swatch').forEach(function (s) { s.classList.toggle('active', s.dataset.c === color); });
+        state.layout.coverColor = safeColor(color, state.layout.coverColor);
+        syncCoverControls();
         renderCover();
         save();
         toast('표지 색을 ' + color + ' 로 바꿨어요');
@@ -2865,8 +3550,10 @@
     });
     on(byId('btnDlHtml'), 'click', function () {
       readLayout();
-      download(safeFileName('_인쇄용.html'), buildPrintHtml(), 'text/html;charset=utf-8');
-      toast('인쇄용 HTML을 내려받았어요. 브라우저에서 열고 인쇄 → PDF 저장을 누르세요.');
+      loadCoverImageEl(state.layout.coverImage, function (img) {
+        download(safeFileName('_인쇄용.html'), buildPrintHtml(img), 'text/html;charset=utf-8');
+        toast('인쇄용 HTML을 내려받았어요. 브라우저에서 열고 인쇄 → PDF 저장을 누르세요.');
+      });
     });
     on(byId('btnSaveProject'), 'click', function () {
       var data = serializeProject();
@@ -2968,6 +3655,7 @@
     if (!state.colophon.date) state.colophon.date = todayISO();
 
     fillFormFromState();
+    applyEditorFontSize();
     fillProviderSelect();
     fillModelSelect(AI.getConfig().provider);
     renderAIStatus();

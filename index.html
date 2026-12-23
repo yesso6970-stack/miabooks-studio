@@ -298,7 +298,14 @@
         <div class="card">
           <div class="card-title">
             <span class="t">원고 편집기</span>
-            <span class="badge" id="voiceBadge">말투 유지 켜짐</span>
+            <span class="card-title-tools">
+              <span class="font-stepper" role="group" aria-label="원고 글자 크기">
+                <button type="button" class="fs-btn" id="btnFontMinus" aria-label="글자 작게" title="글자 작게">A−</button>
+                <span class="fs-val" id="msFontSizeVal" aria-live="polite">15px</span>
+                <button type="button" class="fs-btn" id="btnFontPlus" aria-label="글자 크게" title="글자 크게">A+</button>
+              </span>
+              <span class="badge" id="voiceBadge">말투 유지 켜짐</span>
+            </span>
           </div>
 
           <div class="manuscript-wrap">
@@ -471,10 +478,11 @@
           </div>
 
           <div class="cover-stage">
-            <div class="spread" id="coverSpread" aria-label="펼침표지 미리보기">
+            <div class="spread" id="coverSpread" data-tpl="solid" data-pos="top" data-font="serif" aria-label="펼침표지 미리보기">
+              <div class="cover-spread-img" id="coverSpreadImg" aria-hidden="true"></div>
               <div class="cover-face back" id="cbBack">
-                <div>
-                  <div class="cover-kicker" style="margin-bottom:5px;">지은이의 말</div>
+                <div class="cover-back-inner">
+                  <div class="cover-kicker cover-back-kicker" id="pvBackKicker" style="margin-bottom:5px;">지은이의 말</div>
                   <div class="cover-back-text" id="pvBackText"></div>
                 </div>
                 <div class="barcode" id="pvBarcode">
@@ -484,13 +492,14 @@
               </div>
               <div class="cover-spine" id="cbSpine">책 제목</div>
               <div class="cover-face front" id="cbFront">
-                <div class="cover-front-top">
+                <div class="cover-front-img" id="coverFrontImg" aria-hidden="true"></div>
+                <div class="cover-front-main" id="cbFrontMain">
                   <div class="cover-kicker" id="pvKicker">MIA BOOKS</div>
                   <div class="cover-title" id="pvTitle">책 제목</div>
                   <div class="cover-sub" id="pvSub"></div>
                 </div>
                 <div class="cover-bottom">
-                  <span id="pvAuthor"></span>
+                  <span class="cover-author" id="pvAuthor"></span>
                   <span class="cover-logo">MIA BOOKS</span>
                 </div>
               </div>
@@ -498,8 +507,15 @@
             <div class="spread-note" id="spreadNote"></div>
           </div>
 
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="button" class="btn sm primary block" id="btnDlCoverPng">펼침표지 PNG로 받기</button>
+          </div>
+          <p class="hint" style="margin-top:7px;">
+            지금 보이는 펼침표지(뒷표지·책등·앞표지)를 인쇄용 고해상도 PNG 한 장으로 내려받아요.
+          </p>
+
           <div class="field" style="margin-top:13px;">
-            <label class="lbl">표지 색</label>
+            <label class="lbl">표지 배경 주색</label>
             <div class="swatches" id="swatches">
               <button type="button" class="swatch active" data-c="#500724" style="background:#500724" title="미아 플럼" aria-label="미아 플럼"></button>
               <button type="button" class="swatch" data-c="#86198F" style="background:#86198F" title="미아 바이올렛" aria-label="미아 바이올렛"></button>
@@ -509,6 +525,11 @@
               <button type="button" class="swatch" data-c="#3A3A5C" style="background:#3A3A5C" title="미드나잇 퍼플" aria-label="미드나잇 퍼플"></button>
               <button type="button" class="swatch" data-c="#2B2D33" style="background:#2B2D33" title="차콜 블랙" aria-label="차콜 블랙"></button>
             </div>
+            <label class="color-pick" for="c_coverColor">
+              <input type="color" id="c_coverColor" value="#500724" aria-label="표지 배경 주색 직접 고르기">
+              <span>직접 고르기</span>
+              <b id="c_coverColorVal">#500724</b>
+            </label>
           </div>
 
           <div class="field">
@@ -522,6 +543,125 @@
           <p class="hint" style="margin-top:9px;">
             제목·장르·원고를 읽고 표지 색, 한 줄 카피, 뒷표지 소개글, 이미지 프롬프트를 만들어요.
           </p>
+        </div>
+      </div>
+
+      <!-- 표지 디자인 꾸미기 (템플릿·글자·내 이미지) -->
+      <div class="card cov-designer" id="coverDesigner" style="margin-top:14px;">
+        <div class="card-title">
+          <span class="t">표지 디자인 꾸미기</span>
+          <span class="badge accent">템플릿 · 글자색 · 내 이미지</span>
+        </div>
+        <div class="grid grid-2 cov-designer-grid">
+          <!-- 왼쪽: 템플릿·제목 -->
+          <div class="cov-pane">
+            <div class="sub-title" style="margin-top:0;">디자인 템플릿 5종</div>
+            <div class="tpl-grid" id="coverTemplates" role="radiogroup" aria-label="표지 디자인 템플릿">
+              <button type="button" class="tpl-card active" data-tpl="solid" role="radio" aria-checked="true" title="클래식 단색 — 깔끔한 단색 배경">
+                <span class="tpl-thumb tpl-thumb-solid" aria-hidden="true"></span>
+                <span class="tpl-name">클래식 단색</span>
+              </button>
+              <button type="button" class="tpl-card" data-tpl="gradient" role="radio" aria-checked="false" title="감성 그라데이션 — 주색과 보조색이 대각선으로 번지는 배경">
+                <span class="tpl-thumb tpl-thumb-gradient" aria-hidden="true"></span>
+                <span class="tpl-name">감성 그라데이션</span>
+              </button>
+              <button type="button" class="tpl-card" data-tpl="band" role="radio" aria-checked="false" title="실용서 2단 띠지 — 아래쪽 굵은 색 띠와 포인트 줄">
+                <span class="tpl-thumb tpl-thumb-band" aria-hidden="true"></span>
+                <span class="tpl-name">실용서 2단 띠지</span>
+              </button>
+              <button type="button" class="tpl-card" data-tpl="frame" role="radio" aria-checked="false" title="미니멀 액자형 — 얇은 테두리 액자와 밝은 가운데">
+                <span class="tpl-thumb tpl-thumb-frame" aria-hidden="true"></span>
+                <span class="tpl-name">미니멀 액자형</span>
+              </button>
+              <button type="button" class="tpl-card" data-tpl="minimal" role="radio" aria-checked="false" title="시집 여백형 — 크림 여백과 가는 포인트 선">
+                <span class="tpl-thumb tpl-thumb-minimal" aria-hidden="true"></span>
+                <span class="tpl-name">시집 여백형</span>
+              </button>
+            </div>
+
+            <div class="sub-title">제목 스타일·배치</div>
+            <div class="row2">
+              <div class="field">
+                <label class="lbl" for="c_fontFamily">제목 글씨체</label>
+                <select id="c_fontFamily">
+                  <option value="serif">명조 (감성·시/에세이)</option>
+                  <option value="sans">고딕 (깔끔·실용서)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="lbl" for="c_titleScale">제목 크기 <span class="val-pill" id="c_titleScaleVal">100%</span></label>
+                <input type="range" class="range-input" id="c_titleScale" min="70" max="140" step="5" value="100">
+              </div>
+            </div>
+            <div class="field">
+              <label class="lbl">제목 위치</label>
+              <div class="seg-group" id="coverTitlePos" role="group" aria-label="제목 위치">
+                <button type="button" class="seg-btn active" data-pos="top" aria-pressed="true">위</button>
+                <button type="button" class="seg-btn" data-pos="center" aria-pressed="false">가운데</button>
+                <button type="button" class="seg-btn" data-pos="bottom" aria-pressed="false">아래</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 오른쪽: 색·이미지 -->
+          <div class="cov-pane">
+            <div class="sub-title" style="margin-top:0;">색 설정</div>
+            <div class="row2">
+              <div class="field">
+                <label class="lbl" for="c_coverAccent">보조·포인트 색</label>
+                <label class="color-pick" for="c_coverAccent">
+                  <input type="color" id="c_coverAccent" value="#D4AF37" aria-label="보조·포인트 색 고르기">
+                  <span>띠·액자·포인트</span>
+                  <b id="c_coverAccentVal">#D4AF37</b>
+                </label>
+              </div>
+              <div class="field">
+                <label class="lbl" for="c_coverTextColor">제목·부제 글자색</label>
+                <label class="color-pick" for="c_coverTextColor">
+                  <input type="color" id="c_coverTextColor" value="#FFFDF8" aria-label="제목·부제 글자색 고르기">
+                  <span>제목·부제·지은이</span>
+                  <b id="c_coverTextColorVal">#FFFDF8</b>
+                </label>
+              </div>
+            </div>
+            <div class="textcolor-presets" id="coverTextPresets" role="group" aria-label="글자색 빠른 선택">
+              <button type="button" class="tc-btn" data-textc="#FFFFFF"><i style="background:#FFFFFF" aria-hidden="true"></i>흰색</button>
+              <button type="button" class="tc-btn" data-textc="#FFFDF8"><i style="background:#FFFDF8" aria-hidden="true"></i>크림</button>
+              <button type="button" class="tc-btn" data-textc="#500724"><i style="background:#500724" aria-hidden="true"></i>플럼</button>
+              <button type="button" class="tc-btn" data-textc="#1B1420"><i style="background:#1B1420" aria-hidden="true"></i>검정</button>
+            </div>
+
+            <div class="sub-title">내 표지 이미지 올리기</div>
+            <div class="field">
+              <label class="lbl" for="c_coverImage">미리캔버스·AI 그림·사진 (JPG·PNG·WebP)</label>
+              <input type="file" id="c_coverImage" accept="image/*" class="file-input">
+              <p class="hint" style="margin-top:6px;">큰 그림은 가로 1800px 이하로 자동으로 줄여서 넣어요.</p>
+            </div>
+            <div class="img-info hidden" id="coverImgInfo">
+              <span class="img-info-name" id="coverImgName"></span>
+              <span class="img-info-size" id="coverImgSize"></span>
+            </div>
+            <div class="row2">
+              <div class="field">
+                <label class="lbl">이미지 넣을 곳</label>
+                <div class="seg-group" id="coverImgMode" role="group" aria-label="이미지 넣을 곳">
+                  <button type="button" class="seg-btn active" data-mode="front" aria-pressed="true">앞표지 그림</button>
+                  <button type="button" class="seg-btn" data-mode="spread" aria-pressed="false">전체 펼침표지</button>
+                </div>
+              </div>
+              <div class="field">
+                <label class="lbl" for="c_imgDark">이미지 위 어둡기 <span class="val-pill" id="c_imgDarkVal">0%</span></label>
+                <input type="range" class="range-input" id="c_imgDark" min="0" max="70" step="5" value="0">
+              </div>
+            </div>
+            <label class="chk-line" for="c_imgFull">
+              <input type="checkbox" id="c_imgFull">
+              <span>이미지에 제목·글자도 이미 있음 (미리캔버스 완성본)</span>
+            </label>
+            <div class="btn-row">
+              <button type="button" class="btn sm ghost" id="btnClearCoverImg" disabled>이미지 지우기</button>
+            </div>
+          </div>
         </div>
       </div>
 
