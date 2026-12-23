@@ -416,7 +416,7 @@
       if (config.provider === 'gemini') return await callGemini(req);
       if (config.provider === 'openai') return await callOpenAI(req);
       if (config.provider === 'anthropic') return await callAnthropic(req);
-      throw AIError('unknown', '지원하지 않는 AI 회사예요.');
+      throw AIError('unknown', '지원하지 않는 AI 서비스예요.');
     } catch (e) {
       if (e && e.name === 'AIError') throw e;
       throw AIError('unknown', (e && e.message) || '알 수 없는 문제가 생겼어요.');

@@ -177,7 +177,7 @@ AIClient.setConfig({
 | 바꾸고 싶은 것 | 위치 |
 | --- | --- |
 | 색·글꼴·버튼 크기 | `styles.css` 맨 위 `:root` 변수 |
-| AI 회사·모델 목록 | `js/aiClient.js` 의 `PROVIDERS` |
+| AI 서비스·모델 목록 | `js/aiClient.js` 의 `PROVIDERS` |
 | 무료 맞춤법 규칙 | `js/app.js` 의 `RULES` |
 | 품질 리포트 기준(긴 문장 80자, 읽기 속도, 불용어, 어미 목록) | `js/app.js` 의 `QUALITY_LONG` · `QUALITY_STOP` · `QUALITY_ENDINGS` |
 | 빠른 다듬기 버튼·프롬프트 | `js/app.js` 의 `QUICK_ACTIONS` · `quickPrompt()` |
