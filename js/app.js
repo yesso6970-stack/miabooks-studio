@@ -143,7 +143,7 @@
         preset: 'A5', paper: '0.125', pages: 160, bleed: 3,
         fontSize: 10.5, lineH: 1.75,
         mIn: 20, mOut: 15, mTop: 18, mBot: 18,
-        coverColor: '#1E4D6B', backText: ''
+        coverColor: '#500724', backText: ''
       },
       colophon: { date: '', price: '', isbnP: '', isbnE: '', reg: '', email: '' },
       checklist: {},
@@ -2144,7 +2144,7 @@
     var spinePct = clamp((n.spine / n.totalW) * 100, 1.2, 12);
     byId('cbSpine').style.width = spinePct + '%';
 
-    var color = state.layout.coverColor || '#1E4D6B';
+    var color = state.layout.coverColor || '#500724';
     byId('cbBack').style.background = color;
     byId('cbFront').style.background = color;
     byId('cbSpine').style.background = shadeHex(color, -16);
@@ -2220,7 +2220,7 @@
       '7. 제목 후보 3개.',
       '',
       '[출력] 설명 없이 JSON만:',
-      '{"tagline":"","concept":"","colors":["#1E4D6B","#F4F1EA","#BE6438"],"imageIdea":"","imagePrompt":"","titleIdeas":["","",""],"backCopy":""}'
+      '{"tagline":"","concept":"","colors":["#500724","#B83280","#D4AF37"],"imageIdea":"","imagePrompt":"","titleIdeas":["","",""],"backCopy":""}'
     ].filter(Boolean).join('\n');
   }
 

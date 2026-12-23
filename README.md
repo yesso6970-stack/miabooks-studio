@@ -32,7 +32,8 @@ v2 기능(1번~5번 흐름, AI 교정 제안 `[수락/거절/되돌리기]`, 무
 miabooks_editor_web/
 ├── index.html          화면(마크업)
 ├── styles.css          디자인
-├── og-image.png        카카오톡·SNS 링크 미리보기 이미지 (1200×630)
+├── og-image.png        카카오톡·SNS 링크 미리보기 이미지 (1200×630, 미아북스 공식 컬러)
+├── assets/             미아북스 공식 로고·파비콘 (miabooks-logo.png, favicon, apple-touch-icon)
 ├── .nojekyll           GitHub Pages 에서 파일을 그대로 서빙
 ├── GITHUB_RESEARCH.md  v3에 참고한 공개 저장소 조사 노트
 ├── js/
