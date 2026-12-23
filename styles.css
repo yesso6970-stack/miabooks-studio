@@ -1844,7 +1844,6 @@ select {
   .footer-brand-line { font-size: 16px; }
   .footer-links { width: 100%; gap: 7px; }
   .footer-link { flex: 1 1 calc(50% - 4px); padding: 0 8px; font-size: 12px; }
-  .footer-link:last-child:nth-child(odd) { flex-basis: 100%; }
   .footer-bottom { align-items: flex-start; gap: 9px; }
   .footer-copy { width: 100%; font-size: 11px; line-height: 1.55; }
   .footer-meta { width: 100%; justify-content: space-between; }
