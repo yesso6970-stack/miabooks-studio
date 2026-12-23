@@ -3337,6 +3337,30 @@
     byId('colophonOut').textContent = buildColophon();
   }
 
+  /** 3번 바코드 위치 옆 안내 → 4번 판권지·출간의 ISBN 칸으로 이동해 바로 입력하게 합니다. */
+  function jumpToIsbnField() {
+    switchTab('colophon');
+    var el = byId('k_isbnP');
+    if (!el) return;
+    setTimeout(function () {
+      try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
+      try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+      el.classList.add('isbn-focus-flash');
+      setTimeout(function () { el.classList.remove('isbn-focus-flash'); }, 1300);
+    }, 90);
+  }
+
+  /** 3번 옆 [ISBN 복사] — 입력된 ISBN을 복사하고, 비어 있으면 4번 ISBN 칸으로 안내합니다. */
+  function copyIsbnFromEditor() {
+    var isbn = byId('k_isbnP').value.trim() || byId('k_isbnE').value.trim();
+    if (!isbn) {
+      toast('4번 판권지·출간에서 ISBN을 먼저 입력해 주세요');
+      jumpToIsbnField();
+      return;
+    }
+    copyText(isbn, 'ISBN을 복사했어요');
+  }
+
   var CHECKLIST = [
     '원고 전체를 소리 내어 읽으며 오탈자와 문장 흐름을 확인했다',
     '외부 검수나 지인 1명의 지적 사항을 모두 반영했다',
@@ -3949,6 +3973,8 @@
         save();
       });
     });
+    on(byId('btnIsbnJump'), 'click', jumpToIsbnField);
+    on(byId('btnCopyIsbnTab3'), 'click', copyIsbnFromEditor);
     on(byId('btnCopyColophon'), 'click', function () { copyText(buildColophon(), '판권지를 복사했어요'); });
     on(byId('btnAppendColophon'), 'click', function () {
       var ms = byId('f_manuscript').value.replace(/\s+$/, '');

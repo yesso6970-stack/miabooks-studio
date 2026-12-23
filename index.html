@@ -586,6 +586,10 @@
                 <option value="right">뒷표지 오른쪽</option>
                 <option value="hide">숨기기</option>
               </select>
+              <div class="isbn-quick-row" id="isbnQuickRow">
+                <button type="button" class="isbn-jump-link" id="btnIsbnJump">ISBN 번호는 4번 판권지·출간에서 입력해요 <span aria-hidden="true">→</span></button>
+                <button type="button" class="btn xs ghost isbn-copy-btn" id="btnCopyIsbnTab3" title="입력한 ISBN을 클립보드에 복사해요">ISBN 복사</button>
+              </div>
               <p class="field-note">모든 위치는 재단·도련 안전 여백 안에서만 움직여요.</p>
             </div>
           </div>
@@ -771,6 +775,12 @@
             <div class="field"><label class="lbl" for="k_isbnP">종이책 ISBN</label><input type="text" id="k_isbnP" placeholder="예: 979-11-0000-000-0" autocomplete="off"></div>
             <div class="field"><label class="lbl" for="k_isbnE">전자책 ISBN</label><input type="text" id="k_isbnE" placeholder="없으면 비워 두세요" autocomplete="off"></div>
           </div>
+
+          <div class="isbn-apply-bar" id="isbnApplyBar">
+            <a class="btn xs accent isbn-portal-link" id="lnkIsbnPortal" href="https://www.nl.go.kr/seoji/" target="_blank" rel="noopener noreferrer">국립중앙도서관 ISBN 발급 받기 <span class="isbn-portal-arrow" aria-hidden="true">↗</span></a>
+            <span class="isbn-apply-tag" id="isbnApplyTag">공식 사이트 · 새 창으로 열려요</span>
+          </div>
+          <p class="isbn-apply-note" id="isbnApplyNote">1인 출판사·개인 무료 발급! 출판사 신고(구청) → 발행자번호 → 도서별 ISBN 발급 후 여기 붙여 넣으세요. (국내 유통용, 부크크·KDP는 자체 무료 ISBN 사용 가능)</p>
 
           <div class="row2">
             <div class="field"><label class="lbl" for="k_reg">출판사 등록번호</label><input type="text" id="k_reg" placeholder="예: 제000-0000-000000호" autocomplete="off"></div>

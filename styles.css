@@ -2431,3 +2431,82 @@ select {
   .footer-meta { width: 100%; justify-content: space-between; }
   .footer-biz { font-size: 10.5px; }
 }
+
+/* =========================================================
+   ISBN 발급 안내 (3번 바코드 위치 옆 이동 링크·복사 / 4번 판권지 발급 링크)
+   ========================================================= */
+.isbn-quick-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 7px;
+}
+.isbn-jump-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  word-break: keep-all;
+}
+.isbn-jump-link:hover { color: var(--brand-deep); text-decoration-style: solid; }
+.isbn-jump-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+.isbn-copy-btn { flex: 0 0 auto; }
+
+.isbn-apply-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: -2px 0 7px;
+}
+.isbn-portal-link { gap: 5px; white-space: nowrap; text-decoration: none; }
+.isbn-portal-arrow { font-weight: 800; }
+.isbn-apply-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-3);
+  line-height: 1.4;
+  word-break: keep-all;
+}
+.isbn-apply-note {
+  margin: 0 0 2px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.isbn-focus-flash { animation: isbnFocusFlash 1.2s ease; }
+@keyframes isbnFocusFlash {
+  0% { background-color: #FFF6D8; box-shadow: 0 0 0 3px rgba(212, 175, 55, .55); }
+  100% { background-color: var(--surface); box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); }
+}
+@media (max-width: 560px) {
+  .isbn-apply-bar .isbn-portal-link { flex: 1 1 100%; justify-content: center; }
+  .isbn-apply-tag { display: none; }
+  .isbn-jump-link { flex: 1 1 100%; }
+  .isbn-copy-btn { margin-left: 0; }
+}
+@media (max-width: 620px) {
+  /* 모바일 1열에서는 두 ISBN 입력칸 아래에 여유를 두고 링크·안내가 붙게 합니다. */
+  .isbn-apply-bar { margin-top: 9px; }
+}
