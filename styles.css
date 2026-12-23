@@ -2497,6 +2497,19 @@ select {
   line-height: 1.55;
   word-break: keep-all;
 }
+/* ISBN 발급 따라하기 PDF 버튼 (4번 판권지·출간) */
+.isbn-guide-bar { margin: -3px 0 5px; }
+.isbn-guide-note {
+  margin: -1px 0 7px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink-2);
+  word-break: keep-all;
+}
+.isbn-guide-link { gap: 5px; white-space: nowrap; text-decoration: none; }
+.isbn-guide-link:hover { text-decoration: none; }
 .isbn-focus-flash { animation: isbnFocusFlash 1.2s ease; }
 @keyframes isbnFocusFlash {
   0% { background-color: #FFF6D8; box-shadow: 0 0 0 3px rgba(212, 175, 55, .55); }
