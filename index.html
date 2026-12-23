@@ -44,10 +44,11 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <button type="button" class="ai-status" id="aiStatusBtn" title="AI 연결 상태를 확인하고 설정을 바꿔요">
+      <button type="button" class="ai-status" id="aiStatusBtn" aria-label="AI 연결 설정 열기" title="눌러서 무료 AI 키를 연결해 보세요">
         <span class="dot" aria-hidden="true"></span>
-        <span class="label" id="aiStatusLabel">AI 연결 안 됨 · 샘플 모드</span>
+        <span class="label" id="aiStatusLabel">무료 AI 키 연결 필요</span>
       </button>
+      <button type="button" class="btn ghost sm welcome-open-btn" id="btnOpenWelcome" title="처음 시작 안내 다시 보기">사용 안내</button>
       <button type="button" class="btn primary" id="btnOpenAISettings">AI 연결 설정</button>
     </div>
   </header>
@@ -1191,6 +1192,78 @@
       </div>
     </div>
   </footer>
+</div>
+
+<!-- ====================================================== -->
+<!-- 첫 접속 환영 · 빠른 시작 안내 모달                      -->
+<!-- ====================================================== -->
+<div class="modal-backdrop welcome-backdrop" id="welcomeModal" hidden>
+  <div class="modal welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle" aria-describedby="welcomeLead" tabindex="-1">
+    <div class="modal-head welcome-head">
+      <h2 id="welcomeTitle">👋 미아북스 AI 출판 스튜디오에 오신 걸 환영해요!</h2>
+      <button type="button" class="icon-btn" id="btnCloseWelcome" aria-label="닫기">✕</button>
+    </div>
+
+    <div class="modal-body welcome-body">
+      <p class="welcome-lead" id="welcomeLead">처음 열면 <b>무료 AI 키 연결 필요</b> 상태예요. 아래 <b>1번</b>처럼 <b>구글 무료 키(0원)</b>만 한 번 넣으면 실제 AI가 바로 작동합니다!</p>
+
+      <ol class="welcome-steps">
+        <li class="welcome-step">
+          <span class="welcome-num" aria-hidden="true">1️⃣</span>
+          <div class="welcome-step-body">
+            <div class="welcome-step-title">무료 AI 키 연결 <span class="welcome-tag">1분 · 0원</span></div>
+            <p class="welcome-step-desc">카드 등록 없음 · 브라우저에만 안전 저장</p>
+          </div>
+        </li>
+        <li class="welcome-step">
+          <span class="welcome-num" aria-hidden="true">2️⃣</span>
+          <div class="welcome-step-body">
+            <div class="welcome-step-title"><span class="welcome-code">1번 기획</span> → <span class="welcome-code">2번 원고·교정</span></div>
+            <p class="welcome-step-desc">목차·초안 자동 생성 또는 기존 원고(<code>.txt</code>/복붙) 올려 AI 교정</p>
+          </div>
+        </li>
+        <li class="welcome-step">
+          <span class="welcome-num" aria-hidden="true">3️⃣</span>
+          <div class="welcome-step-body">
+            <div class="welcome-step-title"><span class="welcome-code">3번 표지·조판</span> → <span class="welcome-code">4번 판권지·ISBN</span></div>
+            <p class="welcome-step-desc">판형만 고르면 도련·여백 자동 + 표지·바코드 완성</p>
+          </div>
+        </li>
+        <li class="welcome-step">
+          <span class="welcome-num" aria-hidden="true">4️⃣</span>
+          <div class="welcome-step-body">
+            <div class="welcome-step-title"><span class="welcome-code">5번 내보내기</span> → <span class="welcome-code">6번 출간·유통</span></div>
+            <p class="welcome-step-desc">EPUB 3·앞표지 JPG·PDF·펼침표지 PNG 뽑아 부크크·유페이퍼·KDP 준비 끝!</p>
+          </div>
+        </li>
+      </ol>
+
+      <details class="welcome-install" id="welcomeInstallGuide">
+        <summary><span>💻 컴퓨터 바탕화면 · 폰 홈 화면에 앱처럼 꺼내 두고 쓰기 (10초)</span></summary>
+        <div class="welcome-install-body">
+          <ul class="welcome-install-list">
+            <li><b>PC 크롬</b>: 오른쪽 위 <code>⋮</code> → <code>전송, 저장 및 공유</code> → <b><code>바로가기 만들기</code></b> → <code>창으로 열기</code> 체크 → <b><code>만들기</code></b></li>
+            <li><b>PC 엣지</b>: 오른쪽 위 <code>⋯</code> → <code>앱</code> → <b><code>이 사이트를 앱으로 설치</code></b> → <b><code>설치</code></b></li>
+            <li><b>스마트폰</b>: 메뉴(<code>⋮</code> 또는 공유 버튼) → <b><code>홈 화면에 추가</code></b></li>
+          </ul>
+          <p class="welcome-install-note">한 번만 꺼내 두시면 매번 주소를 찾지 않고 바탕화면의 미아북스 아이콘만 눌러서 바로 여실 수 있어요!</p>
+        </div>
+      </details>
+
+      <p class="welcome-note">💡 언제든지 위쪽 <b>[사용 안내]</b> 버튼을 누르면 이 안내를 다시 볼 수 있어요.</p>
+    </div>
+
+    <div class="modal-foot welcome-foot">
+      <label class="welcome-check">
+        <input type="checkbox" id="welcomeDontShow" checked>
+        <span>다음부터 자동으로 열지 않기</span>
+      </label>
+      <div class="welcome-actions">
+        <button type="button" class="btn primary welcome-go" id="btnWelcomeConnect">🔑 무료 AI 키 연결하러 가기</button>
+        <button type="button" class="btn" id="btnWelcomeLater">나중에 연결하고 먼저 보기</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- ====================================================== -->

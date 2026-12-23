@@ -325,8 +325,8 @@
     if (!el || !label) return;
     if (!summary.hasKey) {
       el.classList.remove('ok');
-      label.textContent = 'AI 연결 안 됨 · 샘플 모드';
-      el.title = '눌러서 AI 키를 넣으면 실제 교정·초안이 됩니다';
+      label.textContent = '무료 AI 키 연결 필요';
+      el.title = '눌러서 무료 AI 키를 연결해 보세요';
     } else {
       el.classList.add('ok');
       label.textContent = (meta.aiVerified ? 'AI 연결됨 · ' : 'AI 키 저장됨 · ') + summary.providerLabel;
@@ -399,7 +399,7 @@
     var modal = byId('aiModal');
     if (!modal || modal.hidden) return;
     modal.hidden = true;
-    document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
   }
 
@@ -421,14 +421,59 @@
   function closeLegalModal(bd) {
     if (!bd || bd.hidden) return;
     bd.hidden = true;
-    var ai = byId('aiModal');
-    document.body.style.overflow = (ai && !ai.hidden) ? 'hidden' : '';
+    syncBodyScrollLock();
   }
 
   function closeAllLegalModals() {
     $all('.legal-backdrop').forEach(function (bd) { bd.hidden = true; });
-    var ai = byId('aiModal');
-    document.body.style.overflow = (ai && !ai.hidden) ? 'hidden' : '';
+    syncBodyScrollLock();
+  }
+
+  /* ------------------------------------------------------------- 첫 접속 환영 안내 */
+
+  var WELCOME_KEY = 'miabooks_welcome_seen';
+
+  function welcomeIsSeen() {
+    try { return localStorage.getItem(WELCOME_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function syncBodyScrollLock() {
+    var ids = ['welcomeModal', 'aiModal', 'legalModalTerms', 'legalModalPrivacy', 'legalModalCopyright'];
+    var open = ids.some(function (id) { var el = byId(id); return !!el && !el.hidden; });
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+
+  function openWelcomeModal() {
+    var w = byId('welcomeModal');
+    if (!w) return;
+    var cb = byId('welcomeDontShow');
+    if (cb) cb.checked = true;
+    w.hidden = false;
+    document.body.style.overflow = 'hidden';
+    var body = w.querySelector('.modal-body');
+    if (body) body.scrollTop = 0;
+    var dlg = w.querySelector('.welcome-modal');
+    if (dlg) setTimeout(function () { try { dlg.focus({ preventScroll: true }); } catch (e) { dlg.focus(); } }, 40);
+  }
+
+  function closeWelcomeModal(restoreFocus) {
+    var w = byId('welcomeModal');
+    if (!w || w.hidden) return;
+    var cb = byId('welcomeDontShow');
+    try {
+      if (cb && cb.checked) localStorage.setItem(WELCOME_KEY, '1');
+      else localStorage.removeItem(WELCOME_KEY);
+    } catch (e) {}
+    w.hidden = true;
+    syncBodyScrollLock();
+    if (restoreFocus !== false) {
+      var opener = byId('btnOpenWelcome');
+      if (opener) setTimeout(function () { try { opener.focus({ preventScroll: true }); } catch (e) {} }, 30);
+    }
+  }
+
+  function maybeOpenWelcome() {
+    if (!welcomeIsSeen()) openWelcomeModal();
   }
 
   function showTestResult(kind, text) {
@@ -459,7 +504,7 @@
     meta.aiVerified = false;
     renderAIStatus();
     if (!key) {
-      toast('키를 비웠어요. 샘플 모드로 돌아갑니다.', true);
+      toast('키를 비웠어요. 무료 AI 키 연결이 필요해요.', true);
       return;
     }
     toast('키를 이 브라우저에만 저장했어요. [연결 테스트]로 확인해 보세요.');
@@ -3936,6 +3981,8 @@
     on(byId('aiModal'), 'click', function (e) { if (e.target === byId('aiModal')) closeAIModal(); });
     on(document, 'keydown', function (e) {
       if (e.key !== 'Escape') return;
+      var welcome = byId('welcomeModal');
+      if (welcome && !welcome.hidden) { closeWelcomeModal(); return; }
       if (!byId('aiModal').hidden) closeAIModal();
       closeAllLegalModals();
     });
@@ -3961,6 +4008,18 @@
       $all('[data-legal-close]', bd).forEach(function (b) {
         on(b, 'click', function () { closeLegalModal(bd); });
       });
+    });
+
+    // 첫 접속 환영 · 사용 안내 모달
+    on(byId('btnOpenWelcome'), 'click', openWelcomeModal);
+    on(byId('btnCloseWelcome'), 'click', function () { closeWelcomeModal(); });
+    on(byId('btnWelcomeLater'), 'click', function () { closeWelcomeModal(); });
+    on(byId('btnWelcomeConnect'), 'click', function () {
+      closeWelcomeModal(false);
+      openAIModal();
+    });
+    on(byId('welcomeModal'), 'click', function (e) {
+      if (e.target === byId('welcomeModal')) closeWelcomeModal();
     });
 
     // 2번 · 원고 글자 크기 A− / A+
@@ -4559,6 +4618,7 @@
       setHint(byId('outlineHint'), '책 제목과 독자를 적고 [AI 목차 자동 생성]을 누르면 목차가 생겨요. AI 키가 없으면 샘플로 먼저 둘러볼 수 있어요.');
     }
     markSaved();
+    maybeOpenWelcome();
   }
 
   if (document.readyState === 'loading') {
