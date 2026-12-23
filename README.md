@@ -10,7 +10,7 @@
 | # | 기능 | 위치 |
 | --- | --- | --- |
 | 1 | **6번 출간·유통 탭** — 종이책 vs 전자책 규격 자동 점검표(판형·도련·책등·펼침표지 규격·종이책/전자책 ISBN·앞표지·목차, 1~4번 입력 라이브 반영) | 6번 출간·유통 |
-| 2 | **개인 작가로 바로 출간하는 법 안내** — 부크크(무료 ISBN·인세 3.3% 원천징수)·유페이퍼(자체 무료 ISBN)·아마존 KDP(무료 KDP ISBN·W-8BEN) + 출판사 신고·납본 보상금 각주 | 6번 출간·유통 |
+| 2 | **개인 작가로 바로 출간하는 법 안내** — 부크크(무료 ISBN·인세 3.3% 원천징수)·유페이퍼(ISBN·UCI 발급 건당 U캐시 1,000원, 내 ISBN은 무료)·아마존 KDP(무료 KDP ISBN·W-8BEN) + 출판사 신고·납본 보상금 각주 | 6번 출간·유통 |
 | 3 | **채널별 직링크 & 등록 순서 + 진행 체크박스** — 부크크·유페이퍼·아마존 KDP·국립중앙도서관 납본(로그인·업로드·최종 제출은 사람이 직접), 7개 체크는 localStorage·프로젝트 JSON에 저장 | 6번 출간·유통 |
 | 4 | **등록용 책 정보 원클릭 복사** — 전체 등록 정보 / 책 소개글만 / 목차만 / ISBN 복사 (1~4번 입력 자동 반영) | 6번 출간·유통 |
 | 5 | **실제 ISBN 바코드 이미지 업로드 (PNG/JPG/SVG)** — 올리면 미리보기와 펼침표지 PNG의 모형 바코드를 실제 이미지로 교체, [바코드 지우기]로 모형 복원 | 3번 조판·표지 |
@@ -189,8 +189,8 @@ AIClient.setConfig({
 ## 6. 배포
 
 ### GitHub Pages (공개 주소)
-- 주소: https://yesso6970-stack.github.io/miabooks-ai-editor/
-- 저장소: `yesso6970-stack/miabooks-ai-editor` (Public), 브랜치 `main`, 폴더 `/ (root)`.
+- 주소: https://yesso6970-stack.github.io/miabooks-studio/
+- 저장소: `yesso6970-stack/miabooks-studio` (Public), 브랜치 `main`, 폴더 `/ (root)`.
 - 링크 미리보기(OG) 이미지: `og-image.png`, 주소는 `index.html` 의 `og:image` 에 절대 주소로 적혀 있습니다.
 - 직접 올릴 때: 이 폴더 내용을 저장소 루트에 올리고 Settings → Pages → Branch: `main`, 폴더: `/ (root)`.
 - 경로가 바뀌어도 상대 경로라 그대로 동작합니다. 단, `og:image`·`og:url` 은 주소가 바뀌면 함께 고쳐 주세요.
