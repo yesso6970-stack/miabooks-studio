@@ -181,6 +181,7 @@
         coverColor: '#500724', backText: '',
         coverTemplate: 'solid', coverAccent: '#D4AF37', coverTextColor: '#FFFDF8',
         coverFont: 'serif', coverTitleScale: 100, coverTitlePos: 'top',
+        coverTitleAlign: 'left', coverAuthorPos: 'left', coverLogoPos: 'right', coverBarcodePos: 'left',
         coverImage: '', coverImageName: '', coverImageMode: 'front', coverImageDark: 0, coverImageIsFull: false
       },
       colophon: { date: '', price: '', isbnP: '', isbnE: '', reg: '', email: '' },
@@ -523,7 +524,7 @@
     l.preset = byId('l_preset').value;
     l.paper = byId('l_paper').value;
     l.pages = clamp(Math.round(num(byId('l_pages').value, 160)), 20, 900);
-    l.bleed = clamp(Math.round(num(byId('l_bleed').value, 3)), 0, 10);
+    l.bleed = clamp(Math.round(num(byId('l_bleed').value, 3) * 10) / 10, 0, 10);
     l.fontSize = clamp(num(byId('l_fontSize').value, 10.5), 8, 14);
     l.lineH = clamp(num(byId('l_lineH').value, 1.75), 1.2, 2.4);
     l.mIn = clamp(Math.round(num(byId('l_mIn').value, 20)), 5, 50);
@@ -1012,6 +1013,7 @@
     renderOutlineList(heads, lines);
     renderQuality();
     updateExportStats();
+    refreshSuggestionLocations();
   }
 
   /* --------- 원고 품질 리포트 (무료·실시간) --------- */
@@ -1995,6 +1997,248 @@
     return state.suggestions.filter(function (s) { return s.status === 'accepted'; }).length;
   }
 
+  /* --------- 첨삭 제안 위치(줄 번호·장/절 제목) 계산 & 이동 --------- */
+
+  function isManuscriptHeadingLine(l) {
+    return /^#{1}\s+\S/.test(l) || /^\d+\.\s*(?!\d)/.test(l) ||
+      /^#{2,}\s+\S/.test(l) || /^\d+\.\d+\.?\s*\S/.test(l);
+  }
+
+  function manuscriptHeadingLabel(l) {
+    if (/^#{1}\s+\S/.test(l)) return l.replace(/^#{1}\s+/, '').replace(/\s+/g, ' ').trim();
+    if (/^#{2,}\s+\S/.test(l)) return l.replace(/^#{2,}\s+/, '').replace(/\s+/g, ' ').trim();
+    return l.replace(/\s+/g, ' ').trim();
+  }
+
+  function buildManuscriptLocator(text) {
+    text = String(text == null ? '' : text);
+    var lineStarts = [0];
+    var i;
+    for (i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
+    }
+    var lineCount = lineStarts.length;
+    var heads = [];
+    for (var li = 0; li < lineCount; li++) {
+      var start = lineStarts[li];
+      var end = li + 1 < lineCount ? lineStarts[li + 1] - 1 : text.length;
+      var raw = text.slice(start, end).replace(/\r$/, '').trim();
+      if (!raw) continue;
+      if (isManuscriptHeadingLine(raw)) heads.push({ line: li, text: manuscriptHeadingLabel(raw) });
+    }
+    return { text: text, lineStarts: lineStarts, heads: heads };
+  }
+
+  function lineIndexAtPos(ctx, pos) {
+    var p = (typeof pos === 'number' && isFinite(pos)) ? pos : 0;
+    p = Math.max(0, Math.min(p, ctx.text.length));
+    var lo = 0, hi = ctx.lineStarts.length - 1;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (ctx.lineStarts[mid] <= p) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  function headingForLine(ctx, lineIdx) {
+    var h = null;
+    for (var i = 0; i < ctx.heads.length; i++) {
+      if (ctx.heads[i].line <= lineIdx) h = ctx.heads[i]; else break;
+    }
+    return h ? h.text : '';
+  }
+
+  function findOccurrenceNear(text, phrase, hintPos) {
+    if (!phrase) return -1;
+    var first = text.indexOf(phrase);
+    if (first < 0) return -1;
+    if (typeof hintPos !== 'number' || !isFinite(hintPos)) return first;
+    var best = first;
+    var bestDist = Math.abs(first - hintPos);
+    var at = first;
+    while (true) {
+      at = text.indexOf(phrase, at + 1);
+      if (at < 0) break;
+      var d = Math.abs(at - hintPos);
+      if (d < bestDist) { best = at; bestDist = d; }
+    }
+    return best;
+  }
+
+  /**
+   * 제안이 가리키는 원고 속 위치를 찾습니다.
+   * - 저장된 start 가 실제로 같은 문자열이면 그대로 쓰고,
+   * - 아니면 원고에서 원문을 찾되 저장 위치와 가장 가까운 곳을 고릅니다.
+   * - 이미 수락한 제안은 바뀐(제안) 문장이 들어간 자리를 가리킵니다.
+   */
+  function resolveSuggestionSpan(text, s) {
+    if (!s) return null;
+    text = String(text == null ? '' : text);
+
+    if (s.status === 'accepted') {
+      if (s.source === 'rule') {
+        var rAt = text.indexOf(s.suggestion);
+        if (rAt >= 0) return { start: rAt, end: rAt + s.suggestion.length, text: s.suggestion, accepted: true };
+      } else if (s.applied && typeof s.applied.idx === 'number') {
+        var aAt = s.applied.idx;
+        if (aAt >= 0 && text.substr(aAt, s.applied.from.length) === s.applied.from) {
+          return { start: aAt, end: aAt + s.applied.from.length, text: s.applied.from, accepted: true };
+        }
+        var aNear = findOccurrenceNear(text, s.applied.from, aAt);
+        if (aNear >= 0) return { start: aNear, end: aNear + s.applied.from.length, text: s.applied.from, accepted: true };
+      }
+    }
+
+    var orig = s.original || '';
+    if (!orig) return null;
+    if (typeof s.start === 'number' && s.start >= 0 && text.substr(s.start, orig.length) === orig) {
+      return { start: s.start, end: s.start + orig.length, text: orig };
+    }
+    var at = findOccurrenceNear(text, orig, s.start);
+    if (at < 0) return null;
+    return { start: at, end: at + orig.length, text: orig };
+  }
+
+  function suggestionLocationInfo(s, ctx) {
+    var span = resolveSuggestionSpan(ctx.text, s);
+    if (!span) return null;
+    var lineIdx = lineIndexAtPos(ctx, span.start);
+    return { line: lineIdx + 1, heading: headingForLine(ctx, lineIdx), span: span };
+  }
+
+  function locBadgeInnerHtml(loc) {
+    if (!loc) {
+      return '<span class="loc-pin" aria-hidden="true">📍</span> ' +
+        '<span class="loc-missing">원고에서 찾지 못함</span> ' +
+        '<span class="loc-go">이동 ↗</span>';
+    }
+    return '<span class="loc-pin" aria-hidden="true">📍</span> ' +
+      '<span class="loc-line">' + loc.line + '번째 줄</span>' +
+      (loc.heading
+        ? ' <span class="loc-sep" aria-hidden="true">·</span> <span class="loc-head">' + esc(loc.heading) + '</span>'
+        : '') +
+      ' <span class="loc-go">이동 ↗</span>';
+  }
+
+  function suggestionLocateButtonHtml(s, loc) {
+    var title = loc
+      ? (loc.line + '번째 줄' + (loc.heading ? ' · ' + loc.heading : '') + ' 위치로 이동')
+      : '원고에서 위치를 찾지 못했어요';
+    var aria = loc
+      ? (loc.line + '번째 줄' + (loc.heading ? ', ' + loc.heading : '') + ' 위치로 이동')
+      : '원고에서 위치를 찾지 못했어요';
+    return '<button type="button" class="sugg-loc' + (loc ? '' : ' is-missing') + '"' +
+      ' data-act="locate" data-id="' + esc(s.id) + '"' +
+      (loc ? ' data-line="' + loc.line + '"' + (loc.heading ? ' data-head="' + esc(loc.heading) + '"' : '') : '') +
+      ' title="' + esc(title) + '" aria-label="' + esc(aria) + '">' +
+      locBadgeInnerHtml(loc) + '</button>';
+  }
+
+  /** 원고가 바뀌었을 때 카드의 줄 번호·장/절 제목만 제자리에서 다시 계산합니다. */
+  function refreshSuggestionLocations() {
+    var list = byId('suggList');
+    if (!list) return;
+    var cards = list.querySelectorAll('.sugg[data-id]');
+    if (!cards.length) return;
+    var ctx = buildManuscriptLocator(byId('f_manuscript').value);
+    Array.prototype.forEach.call(cards, function (card) {
+      var s = findSuggestion(card.getAttribute('data-id'));
+      var btn = card.querySelector('.sugg-loc');
+      if (!s || !btn) return;
+      var loc = suggestionLocationInfo(s, ctx);
+      btn.classList.toggle('is-missing', !loc);
+      if (loc) {
+        btn.setAttribute('data-line', String(loc.line));
+        if (loc.heading) btn.setAttribute('data-head', loc.heading); else btn.removeAttribute('data-head');
+        btn.title = loc.line + '번째 줄' + (loc.heading ? ' · ' + loc.heading : '') + ' 위치로 이동';
+        btn.setAttribute('aria-label', loc.line + '번째 줄' + (loc.heading ? ', ' + loc.heading : '') + ' 위치로 이동');
+      } else {
+        btn.removeAttribute('data-line');
+        btn.removeAttribute('data-head');
+        btn.title = '원고에서 위치를 찾지 못했어요';
+        btn.setAttribute('aria-label', '원고에서 위치를 찾지 못했어요');
+      }
+      btn.innerHTML = locBadgeInnerHtml(loc);
+    });
+  }
+
+  /**
+   * textarea 안에서 pos 문자가 놓인 줄의 위쪽 좌표(px)를 측정합니다.
+   * 글자 크기·줄간격·들여쓰기·줄바꿈 규칙을 그대로 복제한 숨은 미러 div로 재어
+   * 한글 줄바꿈(keep-all)과 자동 줄바꿈이 섞여도 실제 위치와 맞습니다.
+   */
+  function measureTextareaLineTop(ta, pos) {
+    var cs = window.getComputedStyle(ta);
+    var mirror = document.createElement('div');
+    var props = ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+      'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'lineHeight',
+      'letterSpacing', 'wordSpacing', 'textIndent', 'textTransform', 'tabSize', 'textAlign',
+      'direction'];
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.style.position = 'absolute';
+    mirror.style.visibility = 'hidden';
+    mirror.style.top = '0';
+    mirror.style.left = '-9999px';
+    mirror.style.pointerEvents = 'none';
+    mirror.style.margin = '0';
+    mirror.style.border = '0';
+    mirror.style.height = 'auto';
+    mirror.style.minHeight = '0';
+    mirror.style.maxHeight = 'none';
+    mirror.style.overflow = 'hidden';
+    mirror.style.width = ta.clientWidth + 'px';
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      if (cs[p] != null && cs[p] !== '') mirror.style[p] = cs[p];
+    }
+    mirror.style.boxSizing = 'border-box';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.wordBreak = cs.wordBreak || 'keep-all';
+    mirror.style.overflowWrap = cs.overflowWrap || 'break-word';
+
+    var text = ta.value;
+    var at = Math.max(0, Math.min(typeof pos === 'number' && isFinite(pos) ? pos : 0, text.length));
+    mirror.textContent = text.slice(0, at);
+    var mark = document.createElement('span');
+    mark.textContent = text.slice(at, at + 1) || '\u200b';
+    mirror.appendChild(mark);
+    document.body.appendChild(mirror);
+    var top = mark.getBoundingClientRect().top - mirror.getBoundingClientRect().top;
+    document.body.removeChild(mirror);
+    return top;
+  }
+
+  function jumpToSuggestion(id) {
+    var s = findSuggestion(id);
+    var ta = byId('f_manuscript');
+    if (!s || !ta) return;
+    var span = resolveSuggestionSpan(ta.value, s);
+    if (!span) {
+      toast('현재 원고에서 이 문장을 찾지 못했어요.');
+      return;
+    }
+
+    // 모바일처럼 편집기가 화면 밖에 있으면 편집기로 부드럽게 올라갑니다.
+    var rect = ta.getBoundingClientRect();
+    var vh = window.innerHeight || document.documentElement.clientHeight || 900;
+    if (rect.top < 70 || rect.top > vh * 0.45 || rect.bottom > vh - 20) {
+      try { ta.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      catch (e) { ta.scrollIntoView(); }
+    }
+
+    try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+    ta.setSelectionRange(span.start, span.end);
+
+    // 텍스트 영역 안에서 해당 줄이 위쪽 1/3 지점에 오도록 스크롤
+    var lineTop = measureTextareaLineTop(ta, span.start);
+    var cs = window.getComputedStyle(ta);
+    var lineH = parseFloat(cs.lineHeight);
+    if (!isFinite(lineH) || lineH <= 0) lineH = (parseFloat(cs.fontSize) || 15) * 1.75;
+    var maxScroll = Math.max(0, ta.scrollHeight - ta.clientHeight);
+    var target = lineTop - ta.clientHeight * 0.33 - lineH * 0.5;
+    ta.scrollTop = clamp(Math.round(target), 0, maxScroll);
+  }
+
   function renderSuggestions() {
     var list = byId('suggList');
     var showHandled = byId('btnShowHandled').getAttribute('aria-pressed') === 'true';
@@ -2011,6 +2255,8 @@
         '</div>';
       return;
     }
+
+    var locCtx = buildManuscriptLocator(byId('f_manuscript').value);
 
     list.innerHTML = items.map(function (s) {
       var stateLabel = s.status === 'accepted' ? '<span class="sugg-state">✔ 반영됨</span>'
@@ -2032,6 +2278,7 @@
           (s.source === 'rule' ? '<span class="badge brand">무료 점검</span>' : '<span class="badge accent">AI</span>') +
           stateLabel +
         '</div>' +
+        suggestionLocateButtonHtml(s, suggestionLocationInfo(s, locCtx)) +
         '<div class="diff"><span class="old">' + esc(s.original) + '</span><span class="arrow">→</span><span class="new">' + esc(s.suggestion) + '</span></div>' +
         '<div class="sugg-reason">' + esc(s.reason) + '</div>' +
         actions +
@@ -2101,6 +2348,10 @@
   function handleSuggestionAction(act, id) {
     var s = findSuggestion(id);
     if (!s) return;
+    if (act === 'locate') {
+      jumpToSuggestion(id);
+      return;
+    }
     if (act === 'accept') {
       var ok = applySuggestion(s);
       if (!ok) {
@@ -2170,11 +2421,26 @@
   /* ------------------------------------------------------------- 3번 · 조판·표지 */
 
   var PRESETS = {
-    A5: { w: 148, h: 210, label: 'A5 (148×210mm)' },
-    SHIN: { w: 152, h: 225, label: '신국판 (152×225mm)' },
-    B5: { w: 182, h: 257, label: 'B5 (182×257mm)' },
-    SQ: { w: 200, h: 200, label: '정방형 (200×200mm)' },
-    KDP: { w: 152.4, h: 228.6, label: 'KDP 6×9 (152.4×228.6mm)' }
+    A5: {
+      w: 148, h: 210, label: 'A5 (148×210mm)', name: 'A5',
+      standard: { fontSize: 10.5, lineH: 1.75, mIn: 20, mOut: 15, mTop: 18, mBot: 18, bleed: 3 }
+    },
+    SHIN: {
+      w: 152, h: 225, label: '신국판 (152×225mm)', name: '신국판',
+      standard: { fontSize: 10.5, lineH: 1.8, mIn: 22, mOut: 17, mTop: 20, mBot: 20, bleed: 3 }
+    },
+    B5: {
+      w: 182, h: 257, label: 'B5 (182×257mm)', name: 'B5',
+      standard: { fontSize: 11, lineH: 1.7, mIn: 22, mOut: 18, mTop: 20, mBot: 20, bleed: 3 }
+    },
+    SQ: {
+      w: 200, h: 200, label: '정방형 (200×200mm)', name: '정방형',
+      standard: { fontSize: 13, lineH: 1.85, mIn: 20, mOut: 20, mTop: 20, mBot: 20, bleed: 3 }
+    },
+    KDP: {
+      w: 152.4, h: 228.6, label: 'KDP 6×9 (152.4×228.6mm)', name: 'KDP 6×9',
+      standard: { fontSize: 10.5, lineH: 1.7, mIn: 20, mOut: 16, mTop: 18, mBot: 18, bleed: 3.2 }
+    }
   };
 
   function layoutNumbers() {
@@ -2186,11 +2452,69 @@
     return { pr: pr, spine: spine, totalW: totalW, totalH: totalH, l: l };
   }
 
+  /* --------- 판형별 한국 출판 표준 자동 세팅 --------- */
+
+  function trimStandard(presetKey) {
+    var key = PRESETS[presetKey] ? presetKey : 'A5';
+    var pr = PRESETS[key];
+    return { key: key, pr: pr, standard: pr.standard };
+  }
+
+  function layoutMatchesTrimStandard(l, presetKey) {
+    var st = trimStandard(presetKey || l.preset).standard;
+    return Math.abs(l.fontSize - st.fontSize) < 0.001 &&
+      Math.abs(l.lineH - st.lineH) < 0.001 &&
+      l.mIn === st.mIn && l.mOut === st.mOut && l.mTop === st.mTop && l.mBot === st.mBot &&
+      Math.abs(l.bleed - st.bleed) < 0.001;
+  }
+
+  function syncTrimStandardUi(l) {
+    var key = (l && l.preset) || byId('l_preset').value;
+    var info = trimStandard(key);
+    var matched = layoutMatchesTrimStandard(l || readLayout(), key);
+    var badge = byId('trimAutoBadge');
+    var note = byId('trimPresetNote');
+    if (badge) {
+      badge.textContent = matched ? '표준 자동 적용됨' : '직접 수정됨';
+      badge.classList.toggle('manual', !matched);
+    }
+    if (note) {
+      note.textContent = matched
+        ? info.pr.name + ' 표준값 자동 세팅됨 · 그대로 쓰시면 돼요'
+        : '직접 수정 중 · 헷갈리면 [표준값 자동 맞추기]를 눌러 되돌려요';
+    }
+  }
+
+  function applyTrimPreset(presetKey, announce) {
+    var info = trimStandard(presetKey);
+    var st = info.standard;
+    byId('l_preset').value = info.key;
+    byId('l_fontSize').value = String(st.fontSize);
+    byId('l_lineH').value = String(st.lineH);
+    byId('l_mIn').value = String(st.mIn);
+    byId('l_mOut').value = String(st.mOut);
+    byId('l_mTop').value = String(st.mTop);
+    byId('l_mBot').value = String(st.mBot);
+    byId('l_bleed').value = String(st.bleed);
+    readLayout();
+    renderCover();
+    renderColophon();
+    updateExportStats();
+    save();
+    if (announce) toast(info.pr.name + ' 표준 여백·글자 크기로 자동 세팅했어요');
+  }
+
   var COVER_TEMPLATES = ['solid', 'gradient', 'band', 'frame', 'minimal'];
   var TEMPLATE_DEFAULT_TEXT = {
     solid: '#FFFDF8', gradient: '#FFFDF8', band: '#FFFDF8',
     frame: '#3A1029', minimal: '#3A1029'
   };
+  // 한국 출판 표준 느낌: 단색·그라데이션·띠지는 제목 왼쪽, 액자·시집 여백형은 가운데
+  var TEMPLATE_DEFAULT_TITLE_ALIGN = {
+    solid: 'left', gradient: 'left', band: 'left', frame: 'center', minimal: 'center'
+  };
+  var COVER_H_POS = ['left', 'center', 'right'];
+  var COVER_H_POS_HIDE = ['left', 'center', 'right', 'hide'];
   var FONT_SERIF = '"Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, Georgia, serif';
   var FONT_SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif';
   var COVER_MAX_W = 1800;
@@ -2208,6 +2532,10 @@
     l.coverTextColor = safeColor(l.coverTextColor, TEMPLATE_DEFAULT_TEXT[l.coverTemplate] || '#FFFDF8');
     if (l.coverFont !== 'sans') l.coverFont = 'serif';
     if (['top', 'center', 'bottom'].indexOf(l.coverTitlePos) < 0) l.coverTitlePos = 'top';
+    if (COVER_H_POS.indexOf(l.coverTitleAlign) < 0) l.coverTitleAlign = TEMPLATE_DEFAULT_TITLE_ALIGN[l.coverTemplate] || 'left';
+    if (COVER_H_POS_HIDE.indexOf(l.coverAuthorPos) < 0) l.coverAuthorPos = 'left';
+    if (COVER_H_POS_HIDE.indexOf(l.coverLogoPos) < 0) l.coverLogoPos = 'right';
+    if (COVER_H_POS_HIDE.indexOf(l.coverBarcodePos) < 0) l.coverBarcodePos = 'left';
     l.coverTitleScale = clamp(Math.round(num(l.coverTitleScale, 100)), 70, 140);
     l.coverImageDark = clamp(Math.round(num(l.coverImageDark, 0)), 0, 70);
     l.coverImageMode = l.coverImageMode === 'spread' ? 'spread' : 'front';
@@ -2238,6 +2566,14 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    $all('#coverTitleAlign .seg-btn').forEach(function (b) {
+      var on = b.dataset.align === l.coverTitleAlign;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var ap = byId('c_authorPos'); if (ap) ap.value = l.coverAuthorPos;
+    var lp = byId('c_logoPos'); if (lp) lp.value = l.coverLogoPos;
+    var bp = byId('c_barcodePos'); if (bp) bp.value = l.coverBarcodePos;
     $all('#coverImgMode .seg-btn').forEach(function (b) {
       var on = b.dataset.mode === l.coverImageMode;
       b.classList.toggle('active', on);
@@ -2277,6 +2613,7 @@
     spread.style.setProperty('--cov-scale', String(clamp(num(l.coverTitleScale, 100), 70, 140) / 100));
     spread.dataset.tpl = COVER_TEMPLATES.indexOf(l.coverTemplate) >= 0 ? l.coverTemplate : 'solid';
     spread.dataset.pos = ['top', 'center', 'bottom'].indexOf(l.coverTitlePos) >= 0 ? l.coverTitlePos : 'top';
+    spread.dataset.titleAlign = COVER_H_POS.indexOf(l.coverTitleAlign) >= 0 ? l.coverTitleAlign : 'left';
     spread.dataset.font = l.coverFont === 'sans' ? 'sans' : 'serif';
 
     // 내 표지 이미지 (앞표지 / 전체 펼침표지 / 어둡기 / 완성본)
@@ -2298,23 +2635,70 @@
     byId('pvAuthor').textContent = state.plan.author ? state.plan.author + ' 지음' : '';
     byId('pvBackText').textContent = byId('c_backText').value || '뒷표지 소개글이 여기에 들어갑니다.';
 
+    // 저자명·출판사 로고·바코드 위치 (안전 여백 안에서만 움직입니다)
+    function placeCoverBottomItem(el, pos, stacked) {
+      if (!el) return;
+      el.classList.remove('pos-left', 'pos-center', 'pos-right');
+      if (pos === 'hide') { el.hidden = true; return; }
+      el.hidden = false;
+      el.classList.add('pos-' + (COVER_H_POS.indexOf(pos) >= 0 ? pos : 'left'));
+      el.style.bottom = stacked ? '1.45em' : '';
+    }
+    var bottomSameSlot = (l.coverAuthorPos !== 'hide' && l.coverLogoPos !== 'hide' && l.coverAuthorPos === l.coverLogoPos);
+    placeCoverBottomItem(byId('pvAuthor'), l.coverAuthorPos, bottomSameSlot);
+    placeCoverBottomItem(byId('pvLogo'), l.coverLogoPos, false);
+    var bc = byId('pvBarcode');
+    bc.dataset.pos = COVER_H_POS_HIDE.indexOf(l.coverBarcodePos) >= 0 ? l.coverBarcodePos : 'left';
+    bc.style.alignSelf = l.coverBarcodePos === 'hide' ? 'auto'
+      : (l.coverBarcodePos === 'center' ? 'center' : (l.coverBarcodePos === 'right' ? 'flex-end' : 'flex-start'));
+
     var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-0';
     var price = byId('k_price').value.trim() || '15,000원';
     byId('pvBarcode').innerHTML = '<div class="bars"></div>ISBN ' + esc(isbn) + '<br>' + esc(price);
 
-    // 본문 조판 미리보기
-    var sample = (state.manuscript || '')
-      .split('\n')
-      .map(function (s) { return s.trim(); })
-      .filter(function (s) { return s && !/^\d+(\.\d+)*[.)]?\s/.test(s) && !/^#/.test(s); })
-      .slice(0, 3)
-      .join(' ');
+    // 본문 조판 미리보기 — 문단(<p>)마다 호흡을 살려 실제 책 페이지처럼 보여 줍니다.
+    renderTypesetPreview(n.l);
+    syncTrimStandardUi(n.l);
+  }
 
+  function typesetParagraphs(text, maxParas, maxChars) {
+    var lines = String(text || '').split(/\r?\n/);
+    var out = [];
+    var chars = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].replace(/\s+/g, ' ').trim();
+      if (!t) continue;
+      if (isManuscriptHeadingLine(t)) continue;
+      if (/^-{3,}$/.test(t)) continue;
+      out.push(t);
+      chars += t.length;
+      if (out.length >= (maxParas || 10) || chars >= (maxChars || 1600)) break;
+    }
+    return out;
+  }
+
+  function renderTypesetPreview(l) {
     var prev = byId('typesetPreview');
-    prev.style.fontSize = clamp(n.l.fontSize * 1.25, 11, 19).toFixed(1) + 'px';
-    prev.style.lineHeight = String(n.l.lineH);
-    prev.textContent = sample ||
-      '본문 조판 미리보기입니다. 글자 크기와 줄간격을 바꾸면 이 화면이 그대로 따라옵니다.';
+    if (!prev) return;
+    // 종이의 pt를 화면 px(96dpi)로 옮겨 판형별 글자 크기 차이가 눈에 보이게 합니다.
+    var px = clamp(l.fontSize * (96 / 72), 11, 22);
+    prev.style.fontSize = px.toFixed(1) + 'px';
+    prev.style.lineHeight = String(l.lineH);
+    prev.innerHTML = '';
+
+    var paras = typesetParagraphs(state.manuscript, 10, 1600);
+    if (!paras.length) {
+      var ph = document.createElement('p');
+      ph.className = 'tp-placeholder';
+      ph.textContent = '본문 조판 미리보기입니다. 원고를 넣으면 문단 모양 그대로 이 자리에 보여요. 판형을 바꾸면 글자 크기·줄간격·여백이 자동으로 맞춰집니다.';
+      prev.appendChild(ph);
+      return;
+    }
+    paras.forEach(function (t) {
+      var p = document.createElement('p');
+      p.textContent = t;
+      prev.appendChild(p);
+    });
   }
 
   function shadeHex(hex, pct) {
@@ -2481,6 +2865,10 @@
     var scale = clamp(num(l.coverTitleScale, 100), 70, 140) / 100;
     var fontFamily = l.coverFont === 'sans' ? FONT_SANS : FONT_SERIF;
     var pos = l.coverTitlePos || 'top';
+    var titleAlign = COVER_H_POS.indexOf(l.coverTitleAlign) >= 0 ? l.coverTitleAlign : 'left';
+    var authorPos = COVER_H_POS_HIDE.indexOf(l.coverAuthorPos) >= 0 ? l.coverAuthorPos : 'left';
+    var logoPos = COVER_H_POS_HIDE.indexOf(l.coverLogoPos) >= 0 ? l.coverLogoPos : 'right';
+    var barcodePos = COVER_H_POS_HIDE.indexOf(l.coverBarcodePos) >= 0 ? l.coverBarcodePos : 'left';
     var hasImg = !!img && !!l.coverImage;
     var imgMode = l.coverImageMode === 'spread' ? 'spread' : 'front';
     var isFull = hasImg && !!l.coverImageIsFull;
@@ -2497,12 +2885,12 @@
       ctx.font = (weight || 400) + ' ' + Math.max(1, px).toFixed(1) + 'px ' + (family || fontFamily);
     }
 
-    function drawLines(lines, x, y, lh, color, alpha) {
+    function drawLines(lines, x, y, lh, color, alpha, align) {
       ctx.save();
       ctx.fillStyle = color;
       if (alpha != null) ctx.globalAlpha = alpha;
       ctx.textBaseline = 'top';
-      ctx.textAlign = 'left';
+      ctx.textAlign = align || 'left';
       lines.forEach(function (line, i) { ctx.fillText(line, x, y + i * lh); });
       ctx.restore();
     }
@@ -2539,32 +2927,37 @@
       ctx.restore();
     }
 
-    function drawBarcode(x, maxW) {
+    function drawBarcode(faceX) {
+      if (barcodePos === 'hide') return;
       var isbnEl = byId('k_isbnP');
       var priceEl = byId('k_price');
       var isbn = (isbnEl && isbnEl.value.trim()) || '979-11-00000-00-0';
       var price = (priceEl && priceEl.value.trim()) || '15,000원';
-      var bw = Math.min(maxW, faceW * 0.42);
+      var bPadX = faceW * (tpl === 'frame' ? 0.062 : 0.045);
+      var bw = Math.min(faceW - bPadX * 2, faceW * 0.42);
       var bh = H * 0.1;
       var y = H - H * 0.032 - bh;
       var bpad = bw * 0.055;
+      var bx = faceX + bPadX;
+      if (barcodePos === 'center') bx = faceX + (faceW - bw) / 2;
+      else if (barcodePos === 'right') bx = faceX + faceW - bPadX - bw;
       ctx.save();
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(x, y, bw, bh);
+      ctx.fillRect(bx, y, bw, bh);
       var barsH = bh * 0.4;
       var unit = Math.max(1, (bw - bpad * 2) / 90);
-      var end = x + bw - bpad;
+      var end = bx + bw - bpad;
       ctx.fillStyle = '#111111';
-      for (var bx0 = x + bpad; bx0 < end; bx0 += unit * 6) {
+      for (var bx0 = bx + bpad; bx0 < end; bx0 += unit * 6) {
         ctx.fillRect(bx0, y + bpad * 0.7, Math.min(unit, end - bx0), barsH);
         if (bx0 + unit * 2 < end) ctx.fillRect(bx0 + unit * 2, y + bpad * 0.7, Math.min(unit * 2, end - (bx0 + unit * 2)), barsH);
       }
       ctx.textAlign = 'center'; ctx.textBaseline = 'top';
       var ty = y + bpad * 0.7 + barsH + bh * 0.05;
       setFont(faceW * 0.028, 700, FONT_SANS);
-      ctx.fillText('ISBN ' + isbn, x + bw / 2, ty);
+      ctx.fillText('ISBN ' + isbn, bx + bw / 2, ty);
       setFont(faceW * 0.024, 600, FONT_SANS);
-      ctx.fillText(price, x + bw / 2, ty + bh * 0.2);
+      ctx.fillText(price, bx + bw / 2, ty + bh * 0.2);
       ctx.restore();
     }
 
@@ -2585,7 +2978,7 @@
         ctx.restore();
 
         var backText = (byId('c_backText') && byId('c_backText').value) || '뒷표지 소개글이 여기에 들어갑니다.';
-        var barcodeTop = H - H * 0.032 - H * 0.1;
+        var barcodeTop = barcodePos === 'hide' ? (H - H * 0.032) : (H - H * 0.032 - H * 0.1);
         var textTop = padTop + kickerPx * 1.8;
         var avail = barcodeTop - textTop - H * 0.02;
         setFont(backPx, 400);
@@ -2593,7 +2986,7 @@
         var backLines = wrapCanvasText(ctx, backText, innerW, maxLines);
         drawLines(backLines, x + padX, textTop, backPx * 1.55, textColor, 0.95);
       }
-      drawBarcode(x + padX, innerW);
+      drawBarcode(x);
     }
 
     function drawSpine(x) {
@@ -2652,38 +3045,58 @@
       var subLH = subPx * 1.45;
       var blockH = kickerH + gap + titleLines.length * titleLH + (subLines.length ? gap + subLines.length * subLH : 0);
       var bottomH = smallPx * 1.4;
+      var bottomRowStep = bottomH + 1;
+      var bottomStack = (author && authorPos !== 'hide' && logoPos !== 'hide' && authorPos === logoPos) ? 2 : 1;
+      var bottomTotalH = bottomH + (bottomStack - 1) * bottomRowStep;
       var topY;
       if (pos === 'center') topY = (H - blockH) / 2;
-      else if (pos === 'bottom') topY = H - padBottom - bottomH - gap * 2 - blockH;
+      else if (pos === 'bottom') topY = H - padBottom - bottomTotalH - gap * 2 - blockH;
       else topY = padTop;
       topY = Math.max(H * 0.03, topY);
+
+      // 제목 가로 정렬: 왼쪽 / 가운데 / 오른쪽 모두 안전 여백(padX) 안쪽에서만 그립니다.
+      var alignX = titleAlign === 'center' ? (x + faceW / 2)
+        : (titleAlign === 'right' ? (x + faceW - padX) : (x + padX));
 
       ctx.save();
       ctx.globalAlpha = lightTpl ? 0.72 : 0.9;
       setFont(kickerPx, 500);
-      drawLines(kickerLines, x + padX, topY, kickerH, kColor, null);
+      drawLines(kickerLines, alignX, topY, kickerH, kColor, null, titleAlign);
       ctx.restore();
 
       var ty = topY + kickerH + gap;
       setFont(titlePx, 700);
-      drawLines(titleLines, x + padX, ty, titleLH, textColor, 1);
+      drawLines(titleLines, alignX, ty, titleLH, textColor, 1, titleAlign);
       ty += titleLines.length * titleLH;
       if (subLines.length) {
         ty += gap;
         setFont(subPx, 400);
-        drawLines(subLines, x + padX, ty, subLH, textColor, 0.9);
+        drawLines(subLines, alignX, ty, subLH, textColor, 0.9, titleAlign);
       }
 
+      // 저자명·출판사 로고: 슬롯(왼쪽/가운데/오른쪽)별로 배치, 같은 슬롯이면 위아래로 쌓습니다.
       var by = H - padBottom - bottomH;
-      ctx.save();
-      ctx.fillStyle = textColor; ctx.textBaseline = 'top';
-      ctx.textAlign = 'left';
-      setFont(smallPx, 500);
-      ctx.fillText(author, x + padX, by);
-      ctx.textAlign = 'right';
-      setFont(smallPx * 0.95, 800);
-      ctx.fillText('MIA BOOKS', x + faceW - padX, by);
-      ctx.restore();
+      var bottomSlots = {};
+      function addBottomItem(text, slot, fontPx, weight) {
+        if (!text || slot === 'hide') return;
+        if (!bottomSlots[slot]) bottomSlots[slot] = [];
+        bottomSlots[slot].push({ text: text, fontPx: fontPx, weight: weight });
+      }
+      addBottomItem(author, authorPos, smallPx, 500);
+      addBottomItem('MIA BOOKS', logoPos, smallPx * 0.95, 800);
+      Object.keys(bottomSlots).forEach(function (slot) {
+        var items = bottomSlots[slot];
+        var bx = slot === 'center' ? (x + faceW / 2) : (slot === 'right' ? (x + faceW - padX) : (x + padX));
+        var align = slot === 'center' ? 'center' : (slot === 'right' ? 'right' : 'left');
+        ctx.save();
+        ctx.fillStyle = textColor; ctx.textBaseline = 'top'; ctx.textAlign = align;
+        items.forEach(function (it, idx) {
+          var rowY = by - (items.length - 1 - idx) * bottomRowStep;
+          setFont(it.fontPx, it.weight);
+          ctx.fillText(it.text, bx, rowY);
+        });
+        ctx.restore();
+      });
     }
 
     function drawSpreadImageFrontCrop() {
@@ -3031,7 +3444,7 @@
       '* { box-sizing: border-box; }',
       'html, body { margin: 0; padding: 0; height: 100%; }',
       'body { font-family: "Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, AppleMyungjo, Georgia, serif;',
-      '  font-size: ' + l.fontSize + 'pt; line-height: ' + l.lineH + '; color: #111; word-break: keep-all; }',
+      '  font-size: ' + l.fontSize + 'pt; line-height: ' + l.lineH + '; color: #111; word-break: keep-all; overflow-wrap: break-word; }',
       '.coverpage { page: cover; page-break-after: always; width: ' + n.pr.w + 'mm; height: ' + n.pr.h + 'mm; overflow: hidden; }',
       '.coverpage img { display: block; width: 100%; height: 100%; object-fit: cover; }',
       '.titlepage { page-break-after: always; text-align: center; height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 6mm; box-sizing: border-box; }',
@@ -3046,7 +3459,7 @@
       'h1.ch { page-break-before: always; font-size: 17pt; margin: 0 0 9mm; line-height: 1.4; letter-spacing: -0.01em; }',
       'h1.ch:first-of-type { page-break-before: always; }',
       'h2.sec { font-size: 11.5pt; margin: 8mm 0 3mm; page-break-after: avoid; }',
-      'p { margin: 0 0 3.2mm; text-indent: 0; }',
+      'p { margin: 0 0 0.75em; text-indent: 0.9em; orphans: 2; widows: 2; }',
       '.footmark { font-size: 8pt; color: #777; text-align: center; margin-top: 12mm; }'
     ].join('\n');
 
@@ -3327,6 +3740,7 @@
 
     // 3번
     Object.keys(LAYOUT_FIELDS).forEach(function (id) {
+      if (id === 'l_preset') return; // 판형은 아래 전용 핸들러에서 표준값과 함께 처리
       var el = byId(id);
       if (!el) return;
       on(el, el.tagName === 'SELECT' ? 'change' : 'input', function () {
@@ -3337,21 +3751,10 @@
       });
     });
     on(byId('l_preset'), 'change', function () {
-      var p = byId('l_preset').value;
-      var margins = {
-        A5: [20, 15, 18, 18], SHIN: [22, 18, 18, 18], B5: [22, 18, 20, 20],
-        SQ: [16, 16, 16, 16], KDP: [19, 15, 18, 18]
-      }[p];
-      if (margins) {
-        byId('l_mIn').value = margins[0];
-        byId('l_mOut').value = margins[1];
-        byId('l_mTop').value = margins[2];
-        byId('l_mBot').value = margins[3];
-      }
-      readLayout();
-      renderCover();
-      renderColophon();
-      save();
+      applyTrimPreset(byId('l_preset').value, true);
+    });
+    on(byId('btnApplyTrimPreset'), 'click', function () {
+      applyTrimPreset(byId('l_preset').value, true);
     });
 
     $all('#swatches .swatch').forEach(function (sw) {
@@ -3406,6 +3809,9 @@
       if (String(state.layout.coverTextColor).toLowerCase() === String(TEMPLATE_DEFAULT_TEXT[prev] || '').toLowerCase()) {
         state.layout.coverTextColor = TEMPLATE_DEFAULT_TEXT[next] || state.layout.coverTextColor;
       }
+      if (String(state.layout.coverTitleAlign) === String(TEMPLATE_DEFAULT_TITLE_ALIGN[prev] || 'left')) {
+        state.layout.coverTitleAlign = TEMPLATE_DEFAULT_TITLE_ALIGN[next] || 'left';
+      }
       state.layout.coverTemplate = next;
       syncCoverControls();
       renderCover();
@@ -3432,6 +3838,30 @@
       syncCoverControls();
       renderCover();
       save();
+    });
+
+    on(byId('coverTitleAlign'), 'click', function (e) {
+      var b = e.target.closest('[data-align]');
+      if (!b) return;
+      state.layout.coverTitleAlign = COVER_H_POS.indexOf(b.dataset.align) >= 0 ? b.dataset.align : 'left';
+      syncCoverControls();
+      renderCover();
+      save();
+    });
+
+    ['c_authorPos', 'c_logoPos', 'c_barcodePos'].forEach(function (id) {
+      onCoverControl(id, 'change', function () {
+        var el = byId(id);
+        if (!el) return;
+        var val = COVER_H_POS_HIDE.indexOf(el.value) >= 0 ? el.value : null;
+        if (!val) return;
+        if (id === 'c_authorPos') state.layout.coverAuthorPos = val;
+        else if (id === 'c_logoPos') state.layout.coverLogoPos = val;
+        else state.layout.coverBarcodePos = val;
+        syncCoverControls();
+        renderCover();
+        save();
+      });
     });
 
     on(byId('c_coverImage'), 'change', function (e) {

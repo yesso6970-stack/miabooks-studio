@@ -413,14 +413,18 @@
         </div>
       </div>
 
-      <div class="grid grid-2">
+      <div class="layout-shell">
+        <div class="layout-main">
         <!-- 조판 설정 -->
         <div class="card">
           <div class="card-title"><span class="t">판형·여백</span></div>
 
           <div class="row2">
             <div class="field">
-              <label class="lbl" for="l_preset">판형</label>
+              <div class="lbl-row">
+                <label class="lbl" for="l_preset">판형</label>
+                <span class="trim-auto-badge" id="trimAutoBadge">표준 자동 적용됨</span>
+              </div>
               <select id="l_preset">
                 <option value="A5">A5 · 148×210 (시집·실용서)</option>
                 <option value="SHIN">신국판 · 152×225 (에세이·소설)</option>
@@ -428,6 +432,7 @@
                 <option value="SQ">정방형 · 200×200 (그림동화)</option>
                 <option value="KDP">KDP 6×9 · 152.4×228.6 (아마존)</option>
               </select>
+              <p class="field-note" id="trimPresetNote">A5 표준값 자동 세팅됨 · 그대로 쓰시면 돼요</p>
             </div>
             <div class="field">
               <label class="lbl" for="l_paper">종이 두께 (책등 계산)</label>
@@ -442,22 +447,39 @@
 
           <div class="row2 nums">
             <div class="field"><label class="lbl" for="l_pages">쪽수</label><input type="number" id="l_pages" min="20" max="900" step="2" value="160" inputmode="numeric"></div>
-            <div class="field"><label class="lbl" for="l_bleed">도련 (mm)</label><input type="number" id="l_bleed" min="0" max="10" step="1" value="3" inputmode="numeric"></div>
+            <div class="field">
+              <label class="lbl" for="l_bleed">도련 (mm)</label>
+              <input type="number" id="l_bleed" min="0" max="10" step="0.1" value="3" inputmode="decimal">
+              <p class="field-note">재단 오차 여유 · 보통 3mm 그대로 두세요</p>
+            </div>
           </div>
 
           <div class="row2 nums">
-            <div class="field"><label class="lbl" for="l_fontSize">본문 크기 (pt)</label><input type="number" id="l_fontSize" min="8" max="14" step="0.5" value="10.5" inputmode="decimal"></div>
+            <div class="field">
+              <label class="lbl" for="l_fontSize">본문 크기 (pt)</label>
+              <input type="number" id="l_fontSize" min="8" max="14" step="0.5" value="10.5" inputmode="decimal">
+              <p class="field-note">일반 책 10~11pt · 큰글씨/시니어는 12~13pt</p>
+            </div>
             <div class="field"><label class="lbl" for="l_lineH">줄간격 (배)</label><input type="number" id="l_lineH" min="1.2" max="2.4" step="0.05" value="1.75" inputmode="decimal"></div>
           </div>
 
           <div class="row2 nums">
-            <div class="field"><label class="lbl" for="l_mIn">안쪽 여백</label><input type="number" id="l_mIn" min="5" max="50" step="1" value="20" inputmode="numeric"></div>
+            <div class="field">
+              <label class="lbl" for="l_mIn">안쪽 여백</label>
+              <input type="number" id="l_mIn" min="5" max="50" step="1" value="20" inputmode="numeric">
+              <p class="field-note">제본 쪽 여유 · 바깥보다 넓어야 글이 안 묻혀요</p>
+            </div>
             <div class="field"><label class="lbl" for="l_mOut">바깥 여백</label><input type="number" id="l_mOut" min="5" max="50" step="1" value="15" inputmode="numeric"></div>
           </div>
 
           <div class="row2 nums">
             <div class="field"><label class="lbl" for="l_mTop">위 여백</label><input type="number" id="l_mTop" min="5" max="50" step="1" value="18" inputmode="numeric"></div>
             <div class="field"><label class="lbl" for="l_mBot">아래 여백</label><input type="number" id="l_mBot" min="5" max="50" step="1" value="18" inputmode="numeric"></div>
+          </div>
+
+          <div class="trim-standard-bar">
+            <span class="trim-standard-note">판형을 바꾸면 표준 글자 크기·줄간격·여백·도련이 자동으로 맞춰져요.</span>
+            <button type="button" class="btn xs soft" id="btnApplyTrimPreset">표준값 자동 맞추기</button>
           </div>
 
           <div class="stat-row" style="margin-top:6px;">
@@ -470,88 +492,12 @@
           <div class="typeset-preview" id="typesetPreview"></div>
         </div>
 
-        <!-- 표지 -->
-        <div class="card">
+        <!-- 표지 디자인 꾸미기 (템플릿·글자·위치·색·뒷표지·내 이미지) -->
+        <div class="card cov-designer" id="coverDesigner">
           <div class="card-title">
-            <span class="t">펼침표지 미리보기</span>
-            <span class="badge brand" id="coverBadge">직접 설정</span>
+            <span class="t">표지 디자인 꾸미기</span>
+            <span class="badge accent">템플릿 · 글자색 · 위치 · 내 이미지</span>
           </div>
-
-          <div class="cover-stage">
-            <div class="spread" id="coverSpread" data-tpl="solid" data-pos="top" data-font="serif" aria-label="펼침표지 미리보기">
-              <div class="cover-spread-img" id="coverSpreadImg" aria-hidden="true"></div>
-              <div class="cover-face back" id="cbBack">
-                <div class="cover-back-inner">
-                  <div class="cover-kicker cover-back-kicker" id="pvBackKicker" style="margin-bottom:5px;">지은이의 말</div>
-                  <div class="cover-back-text" id="pvBackText"></div>
-                </div>
-                <div class="barcode" id="pvBarcode">
-                  <div class="bars"></div>
-                  ISBN 979-11-00000-00-0
-                </div>
-              </div>
-              <div class="cover-spine" id="cbSpine">책 제목</div>
-              <div class="cover-face front" id="cbFront">
-                <div class="cover-front-img" id="coverFrontImg" aria-hidden="true"></div>
-                <div class="cover-front-main" id="cbFrontMain">
-                  <div class="cover-kicker" id="pvKicker">MIA BOOKS</div>
-                  <div class="cover-title" id="pvTitle">책 제목</div>
-                  <div class="cover-sub" id="pvSub"></div>
-                </div>
-                <div class="cover-bottom">
-                  <span class="cover-author" id="pvAuthor"></span>
-                  <span class="cover-logo">MIA BOOKS</span>
-                </div>
-              </div>
-            </div>
-            <div class="spread-note" id="spreadNote"></div>
-          </div>
-
-          <div class="btn-row" style="margin-top:10px;">
-            <button type="button" class="btn sm primary block" id="btnDlCoverPng">펼침표지 PNG로 받기</button>
-          </div>
-          <p class="hint" style="margin-top:7px;">
-            지금 보이는 펼침표지(뒷표지·책등·앞표지)를 인쇄용 고해상도 PNG 한 장으로 내려받아요.
-          </p>
-
-          <div class="field" style="margin-top:13px;">
-            <label class="lbl">표지 배경 주색</label>
-            <div class="swatches" id="swatches">
-              <button type="button" class="swatch active" data-c="#500724" style="background:#500724" title="미아 플럼" aria-label="미아 플럼"></button>
-              <button type="button" class="swatch" data-c="#86198F" style="background:#86198F" title="미아 바이올렛" aria-label="미아 바이올렛"></button>
-              <button type="button" class="swatch" data-c="#2B5B4C" style="background:#2B5B4C" title="포레스트 그린" aria-label="포레스트 그린"></button>
-              <button type="button" class="swatch" data-c="#8E3B46" style="background:#8E3B46" title="산수유 버건디" aria-label="산수유 버건디"></button>
-              <button type="button" class="swatch" data-c="#B5653B" style="background:#B5653B" title="테라코타" aria-label="테라코타"></button>
-              <button type="button" class="swatch" data-c="#3A3A5C" style="background:#3A3A5C" title="미드나잇 퍼플" aria-label="미드나잇 퍼플"></button>
-              <button type="button" class="swatch" data-c="#2B2D33" style="background:#2B2D33" title="차콜 블랙" aria-label="차콜 블랙"></button>
-            </div>
-            <label class="color-pick" for="c_coverColor">
-              <input type="color" id="c_coverColor" value="#500724" aria-label="표지 배경 주색 직접 고르기">
-              <span>직접 고르기</span>
-              <b id="c_coverColorVal">#500724</b>
-            </label>
-          </div>
-
-          <div class="field">
-            <label class="lbl" for="c_backText">뒷표지 소개글</label>
-            <textarea id="c_backText" style="min-height:88px" placeholder="뒷표지에 들어갈 소개글을 적거나, 아래 [AI 표지 컨셉]으로 만들어 보세요."></textarea>
-          </div>
-
-          <div class="btn-row">
-            <button type="button" class="btn accent block" id="btnAICover">AI 표지 컨셉·뒷표지 소개글 만들기</button>
-          </div>
-          <p class="hint" style="margin-top:9px;">
-            제목·장르·원고를 읽고 표지 색, 한 줄 카피, 뒷표지 소개글, 이미지 프롬프트를 만들어요.
-          </p>
-        </div>
-      </div>
-
-      <!-- 표지 디자인 꾸미기 (템플릿·글자·내 이미지) -->
-      <div class="card cov-designer" id="coverDesigner" style="margin-top:14px;">
-        <div class="card-title">
-          <span class="t">표지 디자인 꾸미기</span>
-          <span class="badge accent">템플릿 · 글자색 · 내 이미지</span>
-        </div>
         <div class="grid grid-2 cov-designer-grid">
           <!-- 왼쪽: 템플릿·제목 -->
           <div class="cov-pane">
@@ -601,12 +547,53 @@
                 <button type="button" class="seg-btn" data-pos="bottom" aria-pressed="false">아래</button>
               </div>
             </div>
+
+            <div class="field">
+              <label class="lbl">제목 가로 정렬</label>
+              <div class="seg-group" id="coverTitleAlign" role="group" aria-label="제목 가로 정렬">
+                <button type="button" class="seg-btn active" data-align="left" aria-pressed="true">왼쪽</button>
+                <button type="button" class="seg-btn" data-align="center" aria-pressed="false">가운데</button>
+                <button type="button" class="seg-btn" data-align="right" aria-pressed="false">오른쪽</button>
+              </div>
+            </div>
+
+            <div class="sub-title">저자·로고·바코드 위치</div>
+            <div class="row2">
+              <div class="field">
+                <label class="lbl" for="c_authorPos">저자명 위치</label>
+                <select id="c_authorPos">
+                  <option value="left">아래 왼쪽</option>
+                  <option value="center">아래 가운데</option>
+                  <option value="right">아래 오른쪽</option>
+                  <option value="hide">숨기기</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="lbl" for="c_logoPos">출판사 로고 위치</label>
+                <select id="c_logoPos">
+                  <option value="right">아래 오른쪽</option>
+                  <option value="center">아래 가운데</option>
+                  <option value="left">아래 왼쪽</option>
+                  <option value="hide">숨기기</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="lbl" for="c_barcodePos">ISBN 바코드 위치 (뒷표지)</label>
+              <select id="c_barcodePos">
+                <option value="left">뒷표지 왼쪽</option>
+                <option value="center">뒷표지 가운데</option>
+                <option value="right">뒷표지 오른쪽</option>
+                <option value="hide">숨기기</option>
+              </select>
+              <p class="field-note">모든 위치는 재단·도련 안전 여백 안에서만 움직여요.</p>
+            </div>
           </div>
 
-          <!-- 오른쪽: 색·이미지 -->
+          <!-- 오른쪽: 색·뒷표지·이미지 -->
           <div class="cov-pane">
             <div class="sub-title" style="margin-top:0;">색 설정</div>
-            <div class="row2">
+            <div class="row2 cov-color-row">
               <div class="field">
                 <label class="lbl" for="c_coverAccent">보조·포인트 색</label>
                 <label class="color-pick" for="c_coverAccent">
@@ -630,6 +617,36 @@
               <button type="button" class="tc-btn" data-textc="#500724"><i style="background:#500724" aria-hidden="true"></i>플럼</button>
               <button type="button" class="tc-btn" data-textc="#1B1420"><i style="background:#1B1420" aria-hidden="true"></i>검정</button>
             </div>
+
+            <div class="field" style="margin-top:13px;">
+              <label class="lbl">표지 배경 주색</label>
+              <div class="swatches" id="swatches">
+                <button type="button" class="swatch active" data-c="#500724" style="background:#500724" title="미아 플럼" aria-label="미아 플럼"></button>
+                <button type="button" class="swatch" data-c="#86198F" style="background:#86198F" title="미아 바이올렛" aria-label="미아 바이올렛"></button>
+                <button type="button" class="swatch" data-c="#2B5B4C" style="background:#2B5B4C" title="포레스트 그린" aria-label="포레스트 그린"></button>
+                <button type="button" class="swatch" data-c="#8E3B46" style="background:#8E3B46" title="산수유 버건디" aria-label="산수유 버건디"></button>
+                <button type="button" class="swatch" data-c="#B5653B" style="background:#B5653B" title="테라코타" aria-label="테라코타"></button>
+                <button type="button" class="swatch" data-c="#3A3A5C" style="background:#3A3A5C" title="미드나잇 퍼플" aria-label="미드나잇 퍼플"></button>
+                <button type="button" class="swatch" data-c="#2B2D33" style="background:#2B2D33" title="차콜 블랙" aria-label="차콜 블랙"></button>
+              </div>
+              <label class="color-pick" for="c_coverColor">
+                <input type="color" id="c_coverColor" value="#500724" aria-label="표지 배경 주색 직접 고르기">
+                <span>직접 고르기</span>
+                <b id="c_coverColorVal">#500724</b>
+              </label>
+            </div>
+
+            <div class="field">
+              <label class="lbl" for="c_backText">뒷표지 소개글</label>
+              <textarea id="c_backText" style="min-height:88px" placeholder="뒷표지에 들어갈 소개글을 적거나, 아래 [AI 표지 컨셉]으로 만들어 보세요."></textarea>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" class="btn accent block" id="btnAICover">AI 표지 컨셉·뒷표지 소개글 만들기</button>
+            </div>
+            <p class="hint" style="margin-top:9px;">
+              제목·장르·원고를 읽고 표지 색, 한 줄 카피, 뒷표지 소개글, 이미지 프롬프트를 만들어요.
+            </p>
 
             <div class="sub-title">내 표지 이미지 올리기</div>
             <div class="field">
@@ -675,6 +692,53 @@
           색 칩을 누르면 표지 미리보기에 바로 적용돼요. 마음에 드는 소개글은 [뒷표지에 넣기]로 옮겨 주세요.
         </p>
       </div>
+        </div><!-- /.layout-main -->
+
+        <!-- 실시간 펼침표지 미리보기 (데스크톱: 오른쪽 고정) -->
+        <div class="card cover-preview-card" id="coverPreview">
+          <div class="card-title">
+            <span class="t">펼침표지 미리보기</span>
+            <span class="badge brand" id="coverBadge">직접 설정</span>
+          </div>
+
+          <div class="cover-stage">
+            <div class="spread" id="coverSpread" data-tpl="solid" data-pos="top" data-font="serif" aria-label="펼침표지 미리보기">
+              <div class="cover-spread-img" id="coverSpreadImg" aria-hidden="true"></div>
+              <div class="cover-face back" id="cbBack">
+                <div class="cover-back-inner">
+                  <div class="cover-kicker cover-back-kicker" id="pvBackKicker" style="margin-bottom:5px;">지은이의 말</div>
+                  <div class="cover-back-text" id="pvBackText"></div>
+                </div>
+                <div class="barcode" id="pvBarcode">
+                  <div class="bars"></div>
+                  ISBN 979-11-00000-00-0
+                </div>
+              </div>
+              <div class="cover-spine" id="cbSpine">책 제목</div>
+              <div class="cover-face front" id="cbFront">
+                <div class="cover-front-img" id="coverFrontImg" aria-hidden="true"></div>
+                <div class="cover-front-main" id="cbFrontMain">
+                  <div class="cover-kicker" id="pvKicker">MIA BOOKS</div>
+                  <div class="cover-title" id="pvTitle">책 제목</div>
+                  <div class="cover-sub" id="pvSub"></div>
+                </div>
+                <div class="cover-bottom">
+                  <span class="cover-author" id="pvAuthor"></span>
+                  <span class="cover-logo" id="pvLogo">MIA BOOKS</span>
+                </div>
+              </div>
+            </div>
+            <div class="spread-note" id="spreadNote"></div>
+          </div>
+
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="button" class="btn sm primary block" id="btnDlCoverPng">펼침표지 PNG로 받기</button>
+          </div>
+          <p class="hint" style="margin-top:7px;">
+            지금 보이는 펼침표지(뒷표지·책등·앞표지)를 인쇄용 고해상도 PNG 한 장으로 내려받아요.
+          </p>
+        </div>
+      </div><!-- /.layout-shell -->
     </section>
 
     <!-- ==================================================== -->
