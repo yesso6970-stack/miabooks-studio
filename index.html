@@ -3,25 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>미아북스 AI 책 편집기 v2</title>
-<meta name="description" content="기획부터 교정·조판·판권지·내보내기까지 한 화면에서. 내 AI 키로 실제 교정과 초안을 쓰는 1인 출판 편집기.">
+<title>미아북스 AI 책 편집기 v3</title>
+<meta name="description" content="기획부터 교정·조판·판권지·EPUB 3 전자책 내보내기까지 한 화면에서. 내 AI 키로 실제 교정과 초안을 쓰는 1인 출판 편집기.">
 <meta name="theme-color" content="#F4F1EA">
 <link rel="canonical" href="https://yesso6970-stack.github.io/miabooks-ai-editor/">
 <!-- Open Graph / 링크 미리보기 (카카오톡·페이스북·X) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="미아북스">
-<meta property="og:title" content="미아북스 AI 책 편집기 v2">
-<meta property="og:description" content="1번 기획·초안부터 2번 AI 자동 교정([수락/거절]), 조판·표지·판권지·PDF 인쇄까지 한 화면에서 — 미아북스">
+<meta property="og:title" content="미아북스 AI 책 편집기 v3">
+<meta property="og:description" content="1번 기획·초안부터 2번 원고 품질 리포트·AI 교정([수락/거절])·빠른 다듬기, 조판·표지·판권지·EPUB 3 전자책·PDF 인쇄까지 한 화면에서 — 미아북스">
 <meta property="og:image" content="https://yesso6970-stack.github.io/miabooks-ai-editor/og-image.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="미아북스 AI 책 편집기 v2 — 기획부터 교정·조판·판권지·PDF 인쇄까지 한 화면에서">
+<meta property="og:image:alt" content="미아북스 AI 책 편집기 v3 — 기획부터 교정·조판·판권지·EPUB·PDF 인쇄까지 한 화면에서">
 <meta property="og:url" content="https://yesso6970-stack.github.io/miabooks-ai-editor/">
 <meta property="og:locale" content="ko_KR">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="미아북스 AI 책 편집기 v2">
-<meta name="twitter:description" content="1번 기획·초안부터 2번 AI 자동 교정([수락/거절]), 조판·표지·판권지·PDF 인쇄까지 한 화면에서 — 미아북스">
+<meta name="twitter:title" content="미아북스 AI 책 편집기 v3">
+<meta name="twitter:description" content="1번 기획·초안부터 2번 원고 품질 리포트·AI 교정([수락/거절])·빠른 다듬기, 조판·표지·판권지·EPUB 3 전자책·PDF 인쇄까지 한 화면에서 — 미아북스">
 <meta name="twitter:image" content="https://yesso6970-stack.github.io/miabooks-ai-editor/og-image.png">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -34,8 +34,8 @@
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">미아</div>
       <div class="brand-text">
-        <h1 class="brand-title">미아북스 AI 책 편집기 <span class="ver">v2</span></h1>
-        <p class="brand-sub">1번 기획 → 5번 내보내기, 책 한 권을 한 화면에서</p>
+        <h1 class="brand-title">미아북스 AI 책 편집기 <span class="ver">v3</span></h1>
+        <p class="brand-sub">1번 기획 → 5번 내보내기, 원고 분석·빠른 다듬기·EPUB 3까지 한 화면에서</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -154,6 +154,12 @@
             <textarea id="f_note" placeholder="AI가 목차와 초안을 쓸 때 함께 읽어요."></textarea>
           </div>
 
+          <div class="field">
+            <label class="lbl" for="f_styleMemo">고정 용어·인물·문체 규칙 메모 (선택 — 책 전체에 자동 적용)</label>
+            <textarea id="f_styleMemo" placeholder="예: 출판사 이름은 '미아북스'로 통일 · 'AI'는 영문 그대로 · ~해요체 · 등장인물: 미루(8살, 호기심 많은 아이)"></textarea>
+            <p class="hint" style="margin-top:6px;">여기 적은 표기·인물·문체 규칙은 AI 목차·초안·교정·빠른 다듬기 모두에 자동으로 함께 전달돼요.</p>
+          </div>
+
           <p class="hint" style="margin-top:10px;">
             입력한 내용은 이 브라우저에만 저장돼요. 인터넷으로 어디에도 보내지 않아요.
           </p>
@@ -199,7 +205,7 @@
         <span class="step-num">2번</span>
         <div>
           <h2>원고·교정</h2>
-          <p>원고를 붙여 넣고 AI 첨삭을 받아요. 제안을 하나씩 [수락]·[거절]하면 원고가 바로 바뀝니다.</p>
+          <p>원고를 붙여 넣으면 품질 리포트가 무료로 바로 나와요. AI 첨삭은 제안을 하나씩 [수락]·[거절]하면 원고가 바로 바뀝니다.</p>
         </div>
       </div>
 
@@ -223,8 +229,39 @@
         </div>
       </div>
 
+      <!-- 원고 품질 리포트 (무료·실시간) -->
+      <div class="card quality-card" style="margin-top:14px;">
+        <div class="card-title">
+          <span class="t">원고 품질 리포트</span>
+          <span class="badge ok">무료 · 실시간</span>
+        </div>
+        <div class="quality-metrics">
+          <div class="qmetric"><b id="qPages200">0매</b><span>원고지 200자 매수</span></div>
+          <div class="qmetric"><b id="qRead">0분</b><span>조용히 읽는 시간</span></div>
+          <div class="qmetric"><b id="qReadAloud">0분</b><span>소리 내어 읽는 시간</span></div>
+          <div class="qmetric"><b id="qLongCount">0개</b><span>긴 문장 (80자 이상)</span></div>
+        </div>
+        <div class="quality-cols">
+          <div class="qcol">
+            <div class="qcol-head">긴 문장 <span class="qcol-sub">눌러서 그 줄로 이동</span></div>
+            <div class="qlist" id="qLongList"></div>
+          </div>
+          <div class="qcol">
+            <div class="qcol-head">자주 쓴 단어 TOP 5</div>
+            <div class="qlist" id="qWordList"></div>
+          </div>
+          <div class="qcol">
+            <div class="qcol-head">반복 어미 TOP 5</div>
+            <div class="qlist" id="qEndingList"></div>
+          </div>
+        </div>
+        <p class="hint" id="qHint" style="margin-top:8px;">원고를 고치면 바로 다시 계산돼요. 원고지 매수는 공백 포함 200자 기준이에요.</p>
+      </div>
+
       <div class="grid grid-edit" style="margin-top:14px;">
 
+        <!-- 왼쪽: 개요 + 스냅샷 -->
+        <div class="edit-side">
         <!-- 개요 -->
         <div class="card">
           <div class="card-title"><span class="t">문서 개요</span></div>
@@ -235,6 +272,21 @@
           <div class="outline-list" id="outlineList">
             <div class="muted">목차가 아직 없어요.</div>
           </div>
+        </div>
+
+        <!-- 버전 스냅샷 -->
+        <div class="card" id="snapshotCard">
+          <div class="card-title">
+            <span class="t">버전 스냅샷</span>
+            <span class="badge" id="snapCount">0 / 8</span>
+          </div>
+          <p class="hint" style="margin-bottom:8px;">큰 AI 수정 전에 원고를 저장해 두고 되돌려요.</p>
+          <button type="button" class="btn sm soft block" id="btnSnapSave">스냅샷 저장</button>
+          <div class="snap-list" id="snapList">
+            <div class="muted">저장된 스냅샷이 없어요.</div>
+          </div>
+          <p class="hint" style="margin-top:8px;">AI 교정·빠른 다듬기 적용 전에는 자동으로도 저장돼요. (최근 8개)</p>
+        </div>
         </div>
 
         <!-- 편집기 -->
@@ -248,6 +300,32 @@
             <textarea class="manuscript" id="f_manuscript" spellcheck="false"
               placeholder="여기에 원고를 붙여 넣으세요.&#10;&#10;1. 첫 번째 장 제목&#10;1.1. 첫 번째 절&#10;본문이 이어집니다."></textarea>
           </div>
+
+          <div class="sub-title quick-title">
+            <span>AI 빠른 다듬기</span>
+            <span class="quick-target" id="quickTarget">대상: 전체 원고</span>
+          </div>
+          <div class="btn-row compact quick-row">
+            <button type="button" class="btn sm soft" data-quick="continue">이어 쓰기</button>
+            <button type="button" class="btn sm soft" data-quick="easy">쉽게 풀기(4060용)</button>
+            <button type="button" class="btn sm soft" data-quick="shorten">문장 줄이기</button>
+            <button type="button" class="btn sm soft" data-quick="subhead">소제목 추천</button>
+          </div>
+          <div class="quick-result hidden" id="quickResultBox" role="region" aria-label="AI 빠른 다듬기 결과">
+            <div class="quick-result-head">
+              <span class="badge accent">AI</span>
+              <span id="quickResultTitle">결과</span>
+            </div>
+            <div class="quick-result-text" id="quickResultText"></div>
+            <div class="quick-result-note" id="quickResultNote"></div>
+            <div class="btn-row" style="margin-top:10px;">
+              <button type="button" class="btn sm ok" id="btnQuickApply">원고에 적용</button>
+              <button type="button" class="btn sm danger" id="btnQuickDiscard">버리기</button>
+            </div>
+          </div>
+          <p class="hint" id="quickHint" style="margin-top:8px;">
+            원고에서 글을 선택하면 그 부분을, 선택이 없으면 커서가 있는 장을 다듬어요. 결과는 먼저 확인한 뒤 [원고에 적용]을 눌러야 반영돼요.
+          </p>
 
           <div class="sub-title">AI 교정 범위와 방식</div>
           <div class="row2">
@@ -518,13 +596,22 @@
         <span class="step-num">5번</span>
         <div>
           <h2>내보내기</h2>
-          <p>원고를 파일로 내려받고, 인쇄용 PDF로 넘길 HTML까지 한 번에 만들어요.</p>
+          <p>원고를 파일로 내려받고, 전자책(EPUB 3)·인쇄용 PDF·백업 파일까지 한 번에 만들어요.</p>
         </div>
       </div>
 
       <div class="grid grid-2">
         <div class="card">
           <div class="card-title"><span class="t">파일로 내려받기</span></div>
+
+          <div class="export-item">
+            <div class="ico wide" aria-hidden="true">EPUB</div>
+            <div class="body">
+              <div class="name">전자책 (.epub) — EPUB 3</div>
+              <div class="desc">표제지·판권지·장별 본문·목차(nav·NCX)를 담은 표준 EPUB 3 파일. 서버 없이 브라우저에서 바로 만들어요. 교보·예스24·알라딘·애플북스 등에 올릴 수 있어요.</div>
+            </div>
+            <div class="act"><button type="button" class="btn sm primary" id="btnDlEpub">받기</button></div>
+          </div>
 
           <div class="export-item">
             <div class="ico" aria-hidden="true">TXT</div>
@@ -583,7 +670,7 @@
           <div class="sub-title">다음에 할 일</div>
           <div class="notice">
             <span class="ico" aria-hidden="true">📎</span>
-            <span>조판 HTML로 PDF를 만들었다면, 표지 이미지·바코드·ISBN을 확인한 뒤 인쇄소나 전자책 유통에 올리면 돼요.</span>
+            <span>조판 HTML로 PDF를 만들었다면, 표지 이미지·바코드·ISBN을 확인한 뒤 인쇄소나 전자책 유통에 올리면 돼요. EPUB은 표제지·판권지·목차까지 들어 있어 바로 전자책 유통에 올릴 수 있어요.</span>
           </div>
 
           <div class="btn-row">
@@ -702,6 +789,7 @@
 </noscript>
 
 <script src="js/aiClient.js"></script>
+<script src="js/epub.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

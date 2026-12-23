@@ -1,6 +1,7 @@
 /* ============================================================================
-   미아북스 AI 책 편집기 v2 — js/app.js
-   화면 조작 전부. AI는 js/aiClient.js 한 곳을 통해서만 부릅니다.
+   미아북스 AI 책 편집기 v3 — js/app.js
+   화면 조작·품질 리포트·빠른 다듬기·스냅샷·내보내기 전부.
+   AI는 js/aiClient.js, EPUB 은 js/epub.js 를 통해서만 부릅니다.
    ========================================================================== */
 (function () {
   'use strict';
@@ -78,7 +79,9 @@
   }
 
   function download(filename, content, mime) {
-    var blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    var blob = (typeof Blob !== 'undefined' && content instanceof Blob)
+      ? content
+      : new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
@@ -123,13 +126,15 @@
 
   var PROJECT_KEY = 'miabooks_editor_v2_project';
   var TAB_KEY = 'miabooks_editor_v2_tab';
+  var SNAP_KEY = 'miabooks_editor_v3_snapshots';
+  var MAX_SNAPS = 8;
 
   function blankState() {
     return {
       plan: {
         title: '', sub: '', author: '', publisher: '미아북스',
         genre: '실용서', tone: '친근한 구어체', chapters: 6,
-        reader: '', targetPages: 160, keywords: '', note: ''
+        reader: '', targetPages: 160, keywords: '', note: '', styleMemo: ''
       },
       outline: [],
       outlineSource: '',
@@ -185,7 +190,7 @@
   function serializeProject() {
     return {
       tool: 'miabooks-editor-v2',
-      version: 2,
+      version: 3,
       savedAt: new Date().toISOString(),
       plan: state.plan,
       outline: state.outline,
@@ -214,6 +219,7 @@
     state.manuscript = typeof data.manuscript === 'string' ? data.manuscript : '';
     state.checklist = (data.checklist && typeof data.checklist === 'object') ? data.checklist : {};
     state.suggestions = [];
+    if (typeof state.plan.styleMemo !== 'string') state.plan.styleMemo = '';
   }
 
   function restoreProject() {
@@ -245,6 +251,7 @@
     try { sessionStorage.setItem(TAB_KEY, name); } catch (e) {}
     if (name === 'layout') { renderCover(); }
     if (name === 'export') { updateExportStats(); }
+    if (name === 'edit') { updateQuickTargetLabel(); }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -418,7 +425,7 @@
   var PLAN_FIELDS = {
     f_title: 'title', f_sub: 'sub', f_author: 'author', f_publisher: 'publisher',
     f_genre: 'genre', f_tone: 'tone', f_chapters: 'chapters', f_reader: 'reader',
-    f_targetPages: 'targetPages', f_keywords: 'keywords', f_note: 'note'
+    f_targetPages: 'targetPages', f_keywords: 'keywords', f_note: 'note', f_styleMemo: 'styleMemo'
   };
 
   var LAYOUT_FIELDS = {
@@ -444,7 +451,18 @@
     p.targetPages = clamp(Math.round(num(byId('f_targetPages').value, 160)), 20, 800);
     p.keywords = byId('f_keywords').value.trim();
     p.note = byId('f_note').value.trim();
+    p.styleMemo = byId('f_styleMemo') ? byId('f_styleMemo').value.trim() : '';
     return p;
+  }
+
+  /** 1번의 고정 용어·인물·문체 규칙 메모를 모든 AI 프롬프트에 공통으로 넣습니다. */
+  function styleMemoBlock() {
+    var m = String((state.plan && state.plan.styleMemo) || '').trim();
+    if (!m) return '';
+    return [
+      '[고정 용어·인물·문체 규칙] (지은이가 정한 규칙 — 반드시 지키고 임의로 바꾸지 마세요)',
+      m.slice(0, 1200)
+    ].join('\n');
   }
 
   function readLayout() {
@@ -564,6 +582,8 @@
           '<span class="chapter-no">' + (i + 1) + '</span>' +
           '<input class="chapter-title" type="text" data-idx="' + i + '" value="' + esc(ch.title) + '"' +
           ' placeholder="' + (i + 1) + '장 제목" aria-label="' + (i + 1) + '장 제목">' +
+          '<button type="button" class="icon-btn mini" data-act="up" data-idx="' + i + '" title="이 장을 위로 옮기기" aria-label="' + (i + 1) + '장 위로 옮기기"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+          '<button type="button" class="icon-btn mini" data-act="down" data-idx="' + i + '" title="이 장을 아래로 옮기기" aria-label="' + (i + 1) + '장 아래로 옮기기"' + (i === state.outline.length - 1 ? ' disabled' : '') + '>↓</button>' +
           '<button type="button" class="icon-btn mini" data-act="del" data-idx="' + i + '" title="이 장 지우기" aria-label="이 장 지우기">✕</button>' +
         '</div>' +
         '<div class="section-list">' + secHtml +
@@ -606,6 +626,7 @@
       '- 목표 쪽수: 약 ' + plan.targetPages + '쪽',
       '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
       plan.note ? '- 참고 메모:\n' + plan.note.slice(0, 1500) : '',
+      styleMemoBlock(),
       '',
       '[규칙]',
       '1. 본문 장 ' + plan.chapters + '개만 만드세요. 프롤로그·에필로그는 넣지 마세요.',
@@ -712,6 +733,17 @@
     toast('장을 지웠어요');
   }
 
+  function moveChapter(i, dir) {
+    var j = i + dir;
+    if (j < 0 || j >= state.outline.length) return;
+    var tmp = state.outline[i];
+    state.outline[i] = state.outline[j];
+    state.outline[j] = tmp;
+    renderChapters();
+    save();
+    toast((i + 1) + '장을 ' + (j + 1) + '장 자리로 옮겼어요');
+  }
+
   function draftPrompt(plan, ch, idx, total) {
     var secList = ch.sections.length
       ? ch.sections.map(function (s, si) { return (idx + 1) + '.' + (si + 1) + '. ' + s.title; }).join('\n')
@@ -727,6 +759,7 @@
       '- 문체: ' + plan.tone,
       '- 핵심 독자: ' + (plan.reader || '(미정)'),
       '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
+      styleMemoBlock(),
       '',
       '[이번 장]',
       '- ' + (idx + 1) + '장 제목: ' + (ch.title || '(제목 없음)'),
@@ -923,7 +956,559 @@
     byId('stPages').textContent = Math.max(0, Math.ceil(chars / 600)) + '쪽';
 
     renderOutlineList(heads, lines);
+    renderQuality();
     updateExportStats();
+  }
+
+  /* --------- 원고 품질 리포트 (무료·실시간) --------- */
+
+  var QUALITY_LONG = 80;
+
+  var QUALITY_STOP = {
+    '그리고': 1, '그런데': 1, '하지만': 1, '그래서': 1, '그러면': 1, '그러나': 1, '또한': 1, '또는': 1, '및': 1, '등': 1,
+    '것': 1, '수': 1, '때': 1, '중': 1, '더': 1, '또': 1, '잘': 1, '안': 1, '못': 1, '한': 1, '두': 1, '세': 1, '네': 1,
+    '하나': 1, '둘': 1, '셋': 1, '이제': 1, '오늘': 1, '지금': 1, '다시': 1, '함께': 1, '모두': 1, '많은': 1, '어떤': 1,
+    '이번': 1, '다음': 1, '가장': 1, '조금': 1, '바로': 1, '이미': 1, '아직': 1, '먼저': 1, '나중': 1, '물론': 1,
+    '우리': 1, '여러분': 1, '저는': 1, '제가': 1, '내가': 1, '그것': 1, '이것': 1, '저것': 1, '정말': 1, '아주': 1, '너무': 1,
+    '매우': 1, '위해': 1, '통해': 1, '대한': 1, '때문': 1, '있어요': 1, '있습니다': 1, '합니다': 1, '됩니다': 1, '입니다': 1,
+    '습니다': 1, '해요': 1, '이에요': 1, '예요': 1, '없어요': 1, '없습니다': 1, '있었다': 1, '한다': 1, '된다': 1, '이다': 1,
+    '였다': 1, '같다': 1, '보다': 1, '하다': 1, '되다': 1, '있는': 1, '없는': 1, '하는': 1, '되는': 1, '하고': 1, '되고': 1,
+    '이런': 1, '그런': 1, '저런': 1, '여기': 1, '거기': 1, '저기': 1, '예를': 1, '들어': 1
+  };
+
+  var QUALITY_ENDINGS = [
+    '습니다', '합니다', '입니다', '됩니다', '입니까', '습니까',
+    '하세요', '이에요', '겠어요', '는군요', '더군요', '잖아요',
+    '해요', '예요', '어요', '아요', '여요', '네요', '지요', '이죠', '하죠',
+    '한다', '된다', '이다', '였다', '았다', '었다', '겠다', '있다', '없다', '같다', '보다', '군요',
+    '죠', '요'
+  ];
+
+  function fmtDuration(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) return sec + '초';
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    if (m >= 60) {
+      var h = Math.floor(m / 60);
+      m = m % 60;
+      return h + '시간' + (m ? ' ' + m + '분' : '');
+    }
+    return m + '분' + (s ? ' ' + s + '초' : '');
+  }
+
+  function splitSentences(lineText) {
+    // 3.5 같은 소수점은 문장 끝으로 보지 않습니다.
+    var safe = lineText.replace(/(\d)\.(\d)/g, '$1\u2024$2');
+    var out = [];
+    var re = /[^.!?\u2026]+[.!?\u2026]+[”"')]*|[^.!?\u2026]+$/g;
+    var m;
+    while ((m = re.exec(safe)) !== null) {
+      var t = m[0].replace(/\u2024/g, '.').trim();
+      if (t.length >= 2) out.push(t);
+    }
+    return out;
+  }
+
+  function endingOf(sentence) {
+    var t = String(sentence || '').replace(/[\s"'”’)\]}.,!?\u2026]+$/g, '');
+    var m = t.match(/[가-힣]+$/);
+    if (!m) return null;
+    var word = m[0];
+    for (var i = 0; i < QUALITY_ENDINGS.length; i++) {
+      var e = QUALITY_ENDINGS[i];
+      if (word.length >= e.length && word.slice(-e.length) === e) return e;
+    }
+    // ‘-ㅂ니다’(떠오릅니다·지칩니다 …)는 앞 글자 받침이 ㅂ(종성 17)인지로 판별
+    if (word.length >= 3 && word.slice(-2) === '니다') {
+      var code = word.charCodeAt(word.length - 3);
+      if (code >= 0xAC00 && code <= 0xD7A3 && ((code - 0xAC00) % 28) === 17) return 'ㅂ니다';
+    }
+    return null;
+  }
+
+  function endingLabel(e) {
+    return e === 'ㅂ니다' ? '습니다·ㅂ니다' : e;
+  }
+
+  function analyzeQuality(txt) {
+    txt = String(txt || '');
+    var lines = txt.split(/\r?\n/);
+    var chars = txt.replace(/\r?\n/g, '').length;
+    var bodyLines = [];
+
+    lines.forEach(function (raw, idx) {
+      var t = raw.trim();
+      if (!t) return;
+      if (/^#\s+\S/.test(t) || /^\d+\.\s*(?!\d)/.test(t)) return;
+      if (/^#{2,}\s+\S/.test(t) || /^\d+\.\d+\.?\s*\S/.test(t)) return;
+      bodyLines.push({ text: t, line: idx });
+    });
+
+    var sentences = [];
+    bodyLines.forEach(function (bl) {
+      splitSentences(bl.text).forEach(function (s) { sentences.push({ text: s, line: bl.line }); });
+    });
+
+    var longSentences = sentences.filter(function (s) { return s.text.length >= QUALITY_LONG; })
+      .map(function (s) { return { text: s.text, len: s.text.length, line: s.line }; });
+
+    // 반복 어미
+    var endingCounts = Object.create(null);
+    var endingFirst = Object.create(null);
+    var endingTotal = 0;
+    sentences.forEach(function (s) {
+      var e = endingOf(s.text);
+      if (!e) return;
+      endingTotal += 1;
+      endingCounts[e] = (endingCounts[e] || 0) + 1;
+      if (endingFirst[e] == null) endingFirst[e] = s.line;
+    });
+    var topEndings = Object.keys(endingCounts).map(function (e) {
+      return { e: e, c: endingCounts[e], line: endingFirst[e], pct: endingTotal ? Math.round(endingCounts[e] * 100 / endingTotal) : 0 };
+    }).sort(function (a, b) { return b.c - a.c || b.e.length - a.e.length; }).slice(0, 5);
+
+    // 자주 쓴 단어
+    var wordCounts = Object.create(null);
+    var wordFirst = Object.create(null);
+    bodyLines.forEach(function (bl) {
+      var toks = bl.text.match(/[가-힣A-Za-z]{2,}/g) || [];
+      toks.forEach(function (w) {
+        if (QUALITY_STOP[w]) return;
+        if (w.length < 2) return;
+        wordCounts[w] = (wordCounts[w] || 0) + 1;
+        if (wordFirst[w] == null) wordFirst[w] = bl.line;
+      });
+    });
+    var topWords = Object.keys(wordCounts).filter(function (w) { return wordCounts[w] >= 2; })
+      .map(function (w) { return { w: w, c: wordCounts[w], line: wordFirst[w] }; })
+      .sort(function (a, b) { return b.c - a.c || b.w.length - a.w.length; }).slice(0, 5);
+
+    return {
+      chars: chars,
+      pages200: chars / 200,
+      readSilentSec: chars / 500 * 60,
+      readAloudSec: chars / 300 * 60,
+      sentenceCount: sentences.length,
+      longSentences: longSentences,
+      topWords: topWords,
+      topEndings: topEndings,
+      endingTotal: endingTotal
+    };
+  }
+
+  function qItemBtn(text, meta, line, title) {
+    return '<button type="button" class="qitem" data-line="' + line + '" title="' + esc(title || '이 줄로 이동') + '">' +
+      '<span class="qtext">' + esc(text) + '</span>' +
+      '<span class="qmeta">' + esc(meta) + '</span>' +
+      '</button>';
+  }
+
+  function renderQuality() {
+    var box = byId('qPages200');
+    if (!box) return;
+    var q = analyzeQuality(byId('f_manuscript').value);
+
+    byId('qPages200').textContent = (q.pages200 > 0 ? q.pages200.toFixed(1) : '0') + '매';
+    byId('qRead').textContent = fmtDuration(q.readSilentSec);
+    byId('qReadAloud').textContent = fmtDuration(q.readAloudSec);
+    byId('qLongCount').textContent = q.longSentences.length.toLocaleString('ko-KR') + '개';
+
+    if (q.longSentences.length) {
+      byId('qLongList').innerHTML = q.longSentences.slice(0, 5).map(function (s) {
+        var short = s.text.length > 34 ? s.text.slice(0, 34) + '…' : s.text;
+        return qItemBtn(short, s.len + '자', s.line, '눌러서 이 문장이 있는 줄로 이동');
+      }).join('') + (q.longSentences.length > 5 ? '<div class="qmore">외 ' + (q.longSentences.length - 5) + '개 더</div>' : '');
+    } else {
+      byId('qLongList').innerHTML = '<div class="muted">' + QUALITY_LONG + '자 넘는 긴 문장이 없어요.</div>';
+    }
+
+    if (q.topWords.length) {
+      byId('qWordList').innerHTML = q.topWords.map(function (w) {
+        return qItemBtn(w.w, w.c + '회', w.line, '눌러서 처음 나온 줄로 이동');
+      }).join('');
+    } else {
+      byId('qWordList').innerHTML = '<div class="muted">두 번 이상 쓴 단어가 없어요.</div>';
+    }
+
+    if (q.topEndings.length) {
+      byId('qEndingList').innerHTML = q.topEndings.map(function (e) {
+        return qItemBtn(endingLabel(e.e), e.c + '회 · ' + e.pct + '%', e.line, '눌러서 처음 나온 문장 줄로 이동');
+      }).join('');
+    } else {
+      byId('qEndingList').innerHTML = '<div class="muted">문장을 조금 더 쓰면 여기에 보여요.</div>';
+    }
+
+    var hint = byId('qHint');
+    if (!q.chars) {
+      hint.textContent = '원고를 넣으면 원고지 매수·예상 독서 시간·긴 문장·반복 단어를 바로 계산해요.';
+      hint.style.color = '';
+    } else if (q.topEndings.length && q.endingTotal >= 6 && q.topEndings[0].pct >= 45) {
+      hint.textContent = '문장 끝맺음이 “' + endingLabel(q.topEndings[0].e) + '” 하나에 ' + q.topEndings[0].pct + '% 집중돼 있어요. 두세 가지로 섞으면 리듬이 살아나요.';
+      hint.style.color = 'var(--warn)';
+    } else if (q.longSentences.length) {
+      hint.textContent = '긴 문장 ' + q.longSentences.length + '개를 눌러 그 줄로 이동해 한 번 끊어 보세요. 원고지 매수는 공백 포함 200자 기준이에요.';
+      hint.style.color = '';
+    } else {
+      hint.textContent = '원고를 고치면 바로 다시 계산돼요. 원고지 매수는 공백 포함 200자 기준이에요.';
+      hint.style.color = '';
+    }
+  }
+
+  /* --------- 버전 스냅샷 --------- */
+
+  var snaps = null;
+
+  function loadSnaps() {
+    if (snaps) return snaps;
+    snaps = [];
+    try {
+      var raw = localStorage.getItem(SNAP_KEY);
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr)) {
+          snaps = arr.filter(function (s) { return s && typeof s.text === 'string' && typeof s.at === 'number'; }).slice(0, MAX_SNAPS);
+        }
+      }
+    } catch (e) { snaps = []; }
+    return snaps;
+  }
+
+  function persistSnaps() {
+    try { localStorage.setItem(SNAP_KEY, JSON.stringify(snaps || [])); } catch (e) {
+      toast('스냅샷 저장 공간이 부족해요. 오래된 스냅샷을 지워 주세요.', true);
+    }
+  }
+
+  function fmtSnapTime(ts) {
+    var d = new Date(ts);
+    return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function saveSnapshot(auto, label) {
+    var ta = byId('f_manuscript');
+    var text = ta ? ta.value : (state.manuscript || '');
+    if (!text.trim()) {
+      if (!auto) toast('저장할 원고가 없어요', true);
+      return false;
+    }
+    loadSnaps();
+    if (snaps.length && snaps[0].text === text) {
+      if (!auto) toast('방금 저장한 내용과 같아요');
+      return false;
+    }
+    snaps.unshift({
+      id: uid(),
+      at: Date.now(),
+      chars: text.replace(/\r?\n/g, '').length,
+      title: state.plan.title || '',
+      auto: !!auto,
+      label: label || '',
+      text: text
+    });
+    if (snaps.length > MAX_SNAPS) snaps = snaps.slice(0, MAX_SNAPS);
+    persistSnaps();
+    renderSnaps();
+    if (!auto) toast('스냅샷을 저장했어요 (' + snaps[0].chars.toLocaleString('ko-KR') + '자)');
+    return true;
+  }
+
+  function findSnapshot(id) {
+    loadSnaps();
+    for (var i = 0; i < snaps.length; i++) if (snaps[i].id === id) return snaps[i];
+    return null;
+  }
+
+  function restoreSnapshot(id) {
+    var s = findSnapshot(id);
+    if (!s) return;
+    saveSnapshot(true, '복원 전 자동 저장');
+    byId('f_manuscript').value = s.text;
+    state.manuscript = s.text;
+    updateManuscriptViews();
+    save(true);
+    renderSnaps();
+    toast('스냅샷을 복원했어요 (' + fmtSnapTime(s.at) + ' · ' + s.chars.toLocaleString('ko-KR') + '자)');
+  }
+
+  function deleteSnapshot(id) {
+    loadSnaps();
+    snaps = snaps.filter(function (s) { return s.id !== id; });
+    persistSnaps();
+    renderSnaps();
+    toast('스냅샷을 지웠어요');
+  }
+
+  function renderSnaps() {
+    var box = byId('snapList');
+    if (!box) return;
+    loadSnaps();
+    var cnt = byId('snapCount');
+    if (cnt) cnt.textContent = snaps.length + ' / ' + MAX_SNAPS;
+    if (!snaps.length) {
+      box.innerHTML = '<div class="muted">저장된 스냅샷이 없어요.</div>';
+      return;
+    }
+    box.innerHTML = snaps.map(function (s) {
+      return '<div class="snap" data-id="' + s.id + '">' +
+        '<div class="snap-top">' +
+          '<span class="snap-time">' + fmtSnapTime(s.at) + '</span>' +
+          (s.auto ? '<span class="snap-tag auto">자동</span>' : '<span class="snap-tag">수동</span>') +
+        '</div>' +
+        '<div class="snap-meta">' + s.chars.toLocaleString('ko-KR') + '자' + (s.label ? ' · ' + esc(s.label) : '') + '</div>' +
+        '<div class="snap-acts">' +
+          '<button type="button" class="btn xs" data-act="restore" data-id="' + s.id + '">복원</button>' +
+          '<button type="button" class="icon-btn mini" data-act="delsnap" data-id="' + s.id + '" title="이 스냅샷 지우기" aria-label="이 스냅샷 지우기">✕</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  /* --------- AI 빠른 다듬기 (인라인 변환) --------- */
+
+  var QUICK_MAX = 6000;
+  var QUICK_HINT_DEFAULT = '원고에서 글을 선택하면 그 부분을, 선택이 없으면 커서가 있는 장을 다듬어요. 결과는 먼저 확인한 뒤 [원고에 적용]을 눌러야 반영돼요.';
+  var QUICK_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 편집자이자 대필 작가입니다. 지은이의 뜻과 문체를 지키면서 요청한 한 가지 일만 정확히 합니다. 설명이나 머리말, 따옴표 감싸기는 하지 말고 결과 본문만 출력합니다.';
+
+  var QUICK_ACTIONS = {
+    continue: { label: '이어 쓰기', mode: 'append' },
+    easy: { label: '쉽게 풀기(4060용)', mode: 'replace' },
+    shorten: { label: '문장 줄이기', mode: 'replace' },
+    subhead: { label: '소제목 추천', mode: 'replace' }
+  };
+
+  var quickState = null;
+  var quickBusy = false;
+
+  function chapterRangeAt(text, pos) {
+    var lines = text.split('\n');
+    var starts = [];
+    var acc = 0;
+    lines.forEach(function (l) { starts.push(acc); acc += l.length + 1; });
+    var cur = lines.length - 1;
+    for (var i = 0; i < lines.length; i++) { if (starts[i] <= pos) cur = i; else break; }
+    var head = -1;
+    for (var j = cur; j >= 0; j--) {
+      if (/^\s*(\d+\.\s*(?!\d)|#\s+\S)/.test(lines[j])) { head = j; break; }
+    }
+    if (head < 0) return null;
+    var endLine = lines.length;
+    for (var k = head + 1; k < lines.length; k++) {
+      if (/^\s*(\d+\.\s*(?!\d)|#\s+\S)/.test(lines[k])) { endLine = k; break; }
+    }
+    var startPos = starts[head];
+    var endPos = endLine < lines.length ? starts[endLine] : text.length;
+    return { start: startPos, end: endPos, text: text.slice(startPos, endPos), label: lines[head].trim() };
+  }
+
+  function resolveQuickTarget() {
+    var ta = byId('f_manuscript');
+    var text = ta.value;
+    if (!text.trim()) return { error: '원고가 비어 있어요. 먼저 원고를 넣어 주세요.' };
+    var s = ta.selectionStart, e = ta.selectionEnd;
+    if (typeof s === 'number' && typeof e === 'number' && e > s && (e - s) >= 10) {
+      return { mode: 'selection', start: s, end: e, text: text.slice(s, e), label: '선택 구간 ' + (e - s).toLocaleString('ko-KR') + '자' };
+    }
+    // 커서를 어딘가에 두었을 때만 '현재 장'으로 좁힙니다. (커서가 맨 앞 0이면 전체 원고)
+    if (typeof s === 'number' && s > 0 && e === s) {
+      var cr = chapterRangeAt(text, s);
+      if (cr && cr.text.trim().length >= 20) {
+        return { mode: 'chapter', start: cr.start, end: cr.end, text: cr.text, label: cr.label };
+      }
+    }
+    return { mode: 'all', start: 0, end: text.length, text: text, label: '전체 원고' };
+  }
+
+  function updateQuickTargetLabel() {
+    var el = byId('quickTarget');
+    if (!el) return;
+    var t = resolveQuickTarget();
+    var lbl = t.error ? '원고 없음' : (t.mode === 'all' ? '전체 원고' : t.label);
+    if (lbl.length > 28) lbl = lbl.slice(0, 28) + '…';
+    el.textContent = '대상: ' + lbl;
+  }
+
+  function quickPrompt(action, target) {
+    var plan = state.plan;
+    var ctx = [
+      '[책]',
+      '- 제목: ' + (plan.title || '(미정)'),
+      '- 장르: ' + (plan.genre || ''),
+      '- 문체: ' + (plan.tone || ''),
+      '- 핵심 독자: ' + (plan.reader || '(미정)'),
+      styleMemoBlock()
+    ].filter(Boolean).join('\n');
+
+    var body;
+    if (action === 'continue') {
+      var tail = target.text.length > 3000 ? target.text.slice(-3000) : target.text;
+      body = [
+        '아래 글의 바로 다음 내용을 자연스럽게 이어 써 주세요.', '',
+        '[요청]',
+        '1. 약 400~600자, 2~3문단 분량으로 이어 쓰세요.',
+        '2. 앞 글의 문체·시제·호흡을 그대로 잇고, 새 장 제목이나 번호는 넣지 마세요.',
+        '3. 마지막 문장을 반복하지 말고 바로 다음 문장부터 쓰세요.',
+        '4. 지어낸 통계·연구 결과·실제 인물 사례는 쓰지 마세요. 예시가 필요하면 “예를 들어”로 시작하는 가상의 상황을 쓰세요.',
+        '', '[이어 쓸 앞글]', '"""', tail, '"""'
+      ].join('\n');
+    } else if (action === 'easy') {
+      body = [
+        '아래 글을 4060 세대가 처음 읽어도 바로 이해되게 쉽게 풀어 써 주세요.', '',
+        '[요청]',
+        '1. 어려운 한자어·외래어·전문용어는 쉬운 우리말로 바꾸세요. (꼭 필요한 말은 괄호로 짧게 풀이)',
+        '2. 40자를 넘는 긴 문장은 둘로 나누고, 한 문단은 3~4문장 안으로 정리하세요.',
+        '3. 뜻과 사실, 예시, 숫자는 그대로 유지하고, 말투는 친근한 구어체(~해요)로 다듬으세요.',
+        '4. 장·절 제목 줄(숫자나 #으로 시작하는 줄)은 바꾸지 말고 그대로 두세요.',
+        '5. 다듬은 본문 전체만 출력하세요.',
+        '', '[다듬을 글]', '"""', target.text, '"""'
+      ].join('\n');
+    } else if (action === 'shorten') {
+      body = [
+        '아래 글의 문장을 짧고 또렷하게 다듬어 주세요.', '',
+        '[요청]',
+        '1. 한 문장은 40자 안팎으로 줄이고, 길게 이어진 문장은 두 문장으로 나누세요.',
+        '2. 군더더기, 겹치는 말, 습관적으로 반복되는 어미를 덜어 내세요.',
+        '3. 내용과 사실, 고유명사, 말투는 그대로 유지하세요.',
+        '4. 장·절 제목 줄(숫자나 #으로 시작하는 줄)은 바꾸지 말고 그대로 두세요.',
+        '5. 다듬은 본문 전체만 출력하세요.',
+        '', '[다듬을 글]', '"""', target.text, '"""'
+      ].join('\n');
+    } else {
+      var chapNo = 1;
+      var m = /^(\d+)\.\s/.exec(target.label || '');
+      if (m) chapNo = parseInt(m[1], 10);
+      body = [
+        '아래 글(장 또는 구간)에 어울리는 소제목을 2~4개 넣어 주세요.', '',
+        '[요청]',
+        '1. 본문 문단은 한 글자도 바꾸지 말고 그대로 두세요.',
+        '2. 소제목을 넣을 문단 묶음 앞에 새 줄로 "' + chapNo + '.1. 소제목" 형식의 줄을 추가하세요. (순번은 1부터)',
+        '3. 소제목은 18자 안팎으로 짧고 구체적으로 쓰세요. 번호 외에 기호는 넣지 마세요.',
+        '4. 첫 줄의 장 제목 줄(예: "' + chapNo + '. 제목")은 바꾸지 말고 그대로 두세요.',
+        '5. 결과 본문 전체만 출력하세요.',
+        '', '[글]', '"""', target.text, '"""'
+      ].join('\n');
+    }
+    return ctx + '\n\n' + body;
+  }
+
+  function cleanQuickText(text) {
+    var t = String(text || '').replace(/^\uFEFF/, '').trim();
+    t = t.replace(/^```[a-zA-Z]*\s*/m, '').replace(/```\s*$/m, '').trim();
+    if (/^"""[\s\S]*"""$/.test(t)) t = t.slice(3, -3).trim();
+    return t.replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function showQuickResult() {
+    if (!quickState) return;
+    var box = byId('quickResultBox');
+    byId('quickResultTitle').textContent = quickState.label + ' · 대상: ' + quickState.targetLabel;
+    byId('quickResultText').textContent = quickState.result;
+    var newChars = quickState.result.replace(/\s+/g, '').length;
+    byId('quickResultNote').textContent = quickState.mode === 'append'
+      ? '적용하면 대상 끝에 이어 붙어요. (새 내용 ' + newChars.toLocaleString('ko-KR') + '자)'
+      : '적용하면 대상 ' + quickState.origLen.toLocaleString('ko-KR') + '자를 이 내용으로 바꿔요. (새 내용 ' + newChars.toLocaleString('ko-KR') + '자)';
+    box.classList.remove('hidden');
+    try { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+  }
+
+  async function runQuickAction(action) {
+    if (quickBusy) return;
+    var def = QUICK_ACTIONS[action];
+    if (!def) return;
+    var target = resolveQuickTarget();
+    if (target.error) { toast(target.error, true); return; }
+    if (target.text.length > QUICK_MAX) {
+      toast('글이 길어요(' + QUICK_MAX.toLocaleString('ko-KR') + '자 초과). 구간을 선택하거나 장 안쪽에 커서를 두고 다시 눌러 주세요.', true);
+      return;
+    }
+    if (!AI.hasKey()) {
+      toast('AI 키가 있어야 빠른 다듬기를 할 수 있어요. [AI 연결 설정]을 열어 드릴게요.', true);
+      openAIModal();
+      return;
+    }
+
+    var btns = $all('.quick-row [data-quick]');
+    var clicked = btns.filter(function (b) { return b.dataset.quick === action; })[0];
+    quickBusy = true;
+    btns.forEach(function (b) { b.disabled = true; });
+    setBusy(clicked, true, '다듬는 중');
+    setHint(byId('quickHint'), 'AI가 “' + def.label + '” 결과를 만들고 있어요… (' + target.label + ')');
+
+    try {
+      var res = await AI.generate({
+        system: QUICK_SYSTEM,
+        prompt: quickPrompt(action, target),
+        maxTokens: 4096,
+        temperature: action === 'continue' ? 0.85 : 0.45
+      });
+      var out = cleanQuickText(res.text);
+      if (!out || out.length < 2) throw AI.AIError('empty', 'AI가 빈 답을 보냈어요. 다시 시도해 주세요.');
+      quickState = {
+        action: action,
+        label: def.label,
+        mode: def.mode,
+        start: target.start,
+        end: target.end,
+        origText: target.text,
+        origLen: target.text.length,
+        result: out,
+        targetLabel: target.label
+      };
+      showQuickResult();
+      setHint(byId('quickHint'), '결과를 확인하고 [원고에 적용] 또는 [버리기]를 눌러 주세요. 적용 전 원고는 자동 스냅샷으로 저장돼요.', 'ok');
+      toast('“' + def.label + '” 결과가 나왔어요. 확인 후 적용해 주세요.');
+    } catch (e) {
+      setHint(byId('quickHint'), '빠른 다듬기를 하지 못했어요: ' + AI.friendlyMessage(e), 'err');
+      handleAIError(e);
+    } finally {
+      quickBusy = false;
+      btns.forEach(function (b) { b.disabled = false; });
+      setBusy(clicked, false);
+      renderAIStatus();
+    }
+  }
+
+  function applyQuickResult() {
+    if (!quickState) return;
+    var ta = byId('f_manuscript');
+    var text = ta.value;
+    var start = clamp(quickState.start, 0, text.length);
+    var end = clamp(quickState.end, 0, text.length);
+    if (text.slice(start, end) !== quickState.origText) {
+      toast('결과를 만든 뒤 원고가 바뀌었어요. 다시 눌러 새 결과를 받아 주세요.', true);
+      return;
+    }
+    saveSnapshot(true, '빠른 다듬기 적용 전');
+
+    var next;
+    if (quickState.mode === 'append') {
+      var before = text.slice(0, end).replace(/\s+$/, '');
+      var after = text.slice(end).replace(/^\s+/, '');
+      next = before + '\n\n' + quickState.result + (after ? '\n\n' + after : '\n');
+    } else {
+      next = text.slice(0, start) + quickState.result + text.slice(end);
+    }
+
+    ta.value = next;
+    state.manuscript = next;
+    updateManuscriptViews();
+    save(true);
+
+    var label = quickState.label;
+    quickState = null;
+    byId('quickResultBox').classList.add('hidden');
+    setHint(byId('quickHint'), '“' + label + '” 결과를 원고에 반영했어요. 마음에 안 들면 왼쪽 [버전 스냅샷]에서 [복원]을 눌러요.', 'ok');
+    updateQuickTargetLabel();
+    toast('“' + label + '” 결과를 원고에 반영했어요');
+  }
+
+  function discardQuickResult() {
+    if (!quickState) return;
+    quickState = null;
+    byId('quickResultBox').classList.add('hidden');
+    setHint(byId('quickHint'), QUICK_HINT_DEFAULT, '');
+    toast('결과를 버렸어요. 원고는 그대로예요.');
   }
 
   function renderOutlineList(heads, lines) {
@@ -1160,6 +1745,7 @@
       '- 지은이의 말투와 구어체 살리기: ' + (opts.voice ? '예 — 문장을 새로 쓰지 말고 최소한만 손봅니다.' : '아니오 — 자연스럽게 정리해도 됩니다.'),
       '- 장·절 제목(숫자나 #으로 시작하는 줄)은 고치지 않기: ' + (opts.head ? '예' : '아니오'),
       '- 내용과 사실 바꾸지 않기: ' + (opts.fact ? '예 — 뜻이 달라지면 안 됩니다.' : '아니오'),
+      styleMemoBlock(),
       '',
       '[규칙]',
       '1. original은 아래 원고에 실제로 들어 있는 문자열을 글자 그대로 복사합니다. 띄어쓰기까지 똑같이 맞춰야 합니다.',
@@ -1167,6 +1753,7 @@
       '3. suggestion은 original 자리에 그대로 넣을 수 있는 문자열입니다.',
       '4. 같은 문제를 두 번 넣지 마세요. 최대 25개.',
       '5. 고칠 곳이 없으면 [] 만 출력합니다.',
+      '6. 고정 용어·인물·문체 규칙이 적혀 있으면 그 표기와 규칙을 그대로 따릅니다.',
       '',
       '[출력] 설명 없이 JSON 배열만 출력하세요.',
       '[{"original":"원문 그대로","suggestion":"고친 문장","reason":"왜 고치는지 쉬운 말로 한 문장","category":"맞춤법"}]',
@@ -1204,6 +1791,7 @@
 
     setBusy(btn, true, '교정 중');
     setHint(hint, 'AI가 ' + chunks.length + '묶음으로 나눠 원고를 읽고 있어요…');
+    saveSnapshot(true, 'AI 교정 전');
 
     var total = 0;
     var offset = scope.start;
@@ -1619,6 +2207,7 @@
       '- 문체: ' + plan.tone,
       '- 독자: ' + (plan.reader || '(미정)'),
       '- 꼭 담을 내용: ' + (plan.keywords || '(없음)'),
+      styleMemoBlock(),
       excerpt ? '- 원고 일부: ' + excerpt : '',
       '',
       '[요청]',
@@ -1906,6 +2495,43 @@
     ].join('\n');
   }
 
+  /* ------------------------------------------------------------- EPUB 3 내보내기 */
+
+  function exportEpub() {
+    readPlan();
+    readLayout();
+    readColophon();
+    var p = state.plan;
+    var c = state.colophon;
+    if (!String(state.manuscript || '').trim()) {
+      toast('원고가 비어 있어요. 먼저 원고를 넣어 주세요.', true);
+      return;
+    }
+    if (!window.MiaEpub) {
+      toast('EPUB 생성기를 불러오지 못했어요. 페이지를 새로고침해 주세요.', true);
+      return;
+    }
+    var year = (c.date || '').slice(0, 4) || String(new Date().getFullYear());
+    var rights = '© ' + year + ' ' + (p.author || '지은이') + '. All rights reserved. ' +
+      '이 책의 전부 또는 일부를 무단으로 복제·배포하거나 상업적으로 이용, AI 학습에 사용할 수 없습니다.';
+    var res = window.MiaEpub.build({
+      title: p.title,
+      sub: p.sub,
+      author: p.author,
+      publisher: p.publisher || '미아북스',
+      genre: p.genre,
+      description: state.layout.backText || '',
+      date: c.date,
+      isbn: c.isbnE || c.isbnP || '',
+      rights: rights,
+      colophonText: buildColophon(),
+      manuscript: state.manuscript
+    });
+    download(safeFileName('.epub'), res.blob, 'application/epub+zip');
+    updateExportStats();
+    toast('EPUB 3 전자책을 내려받았어요 (장 ' + res.chapters + '개 · 파일 ' + res.files.length + '개)');
+  }
+
   /* ------------------------------------------------------------- 공통 오류 */
 
   function handleAIError(e) {
@@ -1991,6 +2617,8 @@
       var i = parseInt(btn.dataset.idx, 10);
       if (act === 'draft') draftChapter(i);
       else if (act === 'del') deleteChapter(i);
+      else if (act === 'up') moveChapter(i, -1);
+      else if (act === 'down') moveChapter(i, 1);
       else if (act === 'goto') {
         switchTab('edit');
         var line = 0;
@@ -2071,6 +2699,35 @@
       var b = e.target.closest('.outline-item');
       if (!b) return;
       focusManuscriptAt(parseInt(b.dataset.line, 10));
+    });
+
+    // 품질 리포트: 누르면 해당 줄로 이동
+    on(document.querySelector('.quality-card'), 'click', function (e) {
+      var b = e.target.closest('.qitem');
+      if (!b) return;
+      focusManuscriptAt(parseInt(b.dataset.line, 10));
+    });
+
+    // 버전 스냅샷
+    on(byId('btnSnapSave'), 'click', function () { saveSnapshot(false, ''); });
+    on(byId('snapList'), 'click', function (e) {
+      var b = e.target.closest('[data-act]');
+      if (!b) return;
+      var id = b.dataset.id;
+      if (b.dataset.act === 'restore') restoreSnapshot(id);
+      else if (b.dataset.act === 'delsnap') deleteSnapshot(id);
+    });
+
+    // AI 빠른 다듬기
+    on(document.querySelector('.quick-row'), 'click', function (e) {
+      var b = e.target.closest('[data-quick]');
+      if (!b || b.disabled) return;
+      runQuickAction(b.dataset.quick);
+    });
+    on(byId('btnQuickApply'), 'click', applyQuickResult);
+    on(byId('btnQuickDiscard'), 'click', discardQuickResult);
+    ['mouseup', 'keyup', 'select', 'focus', 'touchend'].forEach(function (ev) {
+      on(byId('f_manuscript'), ev, function () { setTimeout(updateQuickTargetLabel, 0); });
     });
 
     on(byId('optVoice'), 'change', function () {
@@ -2197,6 +2854,7 @@
     });
 
     // 5번
+    on(byId('btnDlEpub'), 'click', exportEpub);
     on(byId('btnDlTxt'), 'click', function () {
       download(safeFileName('.txt'), manuscriptToPlain(), 'text/plain;charset=utf-8');
       toast('TXT 파일로 내려받았어요');
@@ -2257,6 +2915,8 @@
       try { localStorage.removeItem(PROJECT_KEY); } catch (e) {}
       state = blankState();
       state.colophon.date = todayISO();
+      quickState = null;
+      if (byId('quickResultBox')) byId('quickResultBox').classList.add('hidden');
       fillFormFromState();
       renderChapters();
       renderSuggestions();
@@ -2318,6 +2978,8 @@
     renderCover();
     renderColophon();
     updateExportStats();
+    renderSnaps();
+    updateQuickTargetLabel();
     bindEvents();
 
     try {

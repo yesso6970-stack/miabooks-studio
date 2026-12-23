@@ -1,0 +1,501 @@
+/* ============================================================================
+   미아북스 AI 책 편집기 v3 — js/epub.js
+   ----------------------------------------------------------------------------
+   서버·CDN 없이 브라우저에서 바로 만드는 EPUB 3 생성기 (100% 오프라인 동작).
+
+   - ZIP 컨테이너: 저장(store, 무압축) 방식 + CRC32 를 직접 구현 (외부 라이브러리 0개)
+   - mimetype 이 첫 번째 항목, 무압축으로 들어가야 EPUB 규격에 맞습니다.
+   - 결과물: META-INF/container.xml, OEBPS/content.opf, OEBPS/nav.xhtml,
+     OEBPS/toc.ncx, OEBPS/css/style.css, 표제지·판권지·장별 XHTML
+
+   ※ 아이디어 참고: pagedjs/pagedjs (MIT), bbottema/js-epub-maker (MIT),
+     lelinhtinh/jEpub (ISC), milmazz/bupe (Apache-2.0) — 코드는 모두 직접 작성.
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  /* ------------------------------------------------------------ 문자열 도우미 */
+
+  function xmlEsc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[m];
+    });
+  }
+
+  function enc(text) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text);
+    // 아주 오래된 브라우저용 대체 (UTF-8)
+    var utf8 = unescape(encodeURIComponent(text));
+    var arr = new Uint8Array(utf8.length);
+    for (var i = 0; i < utf8.length; i++) arr[i] = utf8.charCodeAt(i);
+    return arr;
+  }
+
+  function uuidLike(seed) {
+    // crypto.randomUUID 가 있으면 그대로, 없으면 seed 기반 고정 UUID (RFC 4122 v4 형태)
+    try {
+      if (global.crypto && typeof global.crypto.randomUUID === 'function') return global.crypto.randomUUID();
+    } catch (e) {}
+    var h1 = 0x811c9dc5, h2 = 0x1b873593, h3 = 0xcc9e2d51, h4 = 0x85ebca6b;
+    var s = String(seed || 'miabooks');
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ c, 2246822519) >>> 0;
+      h3 = Math.imul(h3 ^ c, 3266489917) >>> 0;
+      h4 = Math.imul(h4 ^ c, 668265263) >>> 0;
+    }
+    function hex(n) { return ('00000000' + n.toString(16)).slice(-8); }
+    var a = hex(h1), b = hex(h2), c2 = hex(h3), d = hex(h4);
+    var v = a + b + c2 + d; // 32 hex
+    var variant = ((parseInt(v.charAt(16), 16) & 0x3) | 0x8).toString(16);
+    return v.slice(0, 8) + '-' + v.slice(8, 12) + '-4' + v.slice(13, 16) + '-' +
+      variant + v.slice(17, 20) + '-' + v.slice(20, 32);
+  }
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  function isoDate(d) {
+    var dt = d instanceof Date ? d : new Date();
+    return dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+  }
+
+  function isoStamp(d) {
+    var dt = d instanceof Date ? d : new Date();
+    return isoDate(dt) + 'T' + pad2(dt.getHours()) + ':' + pad2(dt.getMinutes()) + ':' + pad2(dt.getSeconds()) + 'Z';
+  }
+
+  /* ------------------------------------------------------------ CRC32 + ZIP(store) */
+
+  var CRC_TABLE = null;
+  function crcTable() {
+    if (CRC_TABLE) return CRC_TABLE;
+    var t = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    CRC_TABLE = t;
+    return t;
+  }
+
+  function crc32(bytes) {
+    var t = crcTable();
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) crc = t[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /** files: [{name, data: Uint8Array}] — 들어온 순서 그대로 ZIP 에 기록 */
+  function zipStore(files) {
+    var now = new Date();
+    var dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+    var dosDate = (((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+
+    var parts = [];
+    var central = [];
+    var offset = 0;
+    var cdSize = 0;
+
+    files.forEach(function (f) {
+      var nameBytes = enc(f.name);
+      var data = f.data;
+      var crc = crc32(data);
+
+      // Local file header (30 + name)
+      var lh = new Uint8Array(30 + nameBytes.length);
+      var dv = new DataView(lh.buffer);
+      dv.setUint32(0, 0x04034b50, true);
+      dv.setUint16(4, 20, true);      // version needed
+      dv.setUint16(6, 0x0800, true);  // UTF-8 파일 이름
+      dv.setUint16(8, 0, true);       // method 0 = store
+      dv.setUint16(10, dosTime, true);
+      dv.setUint16(12, dosDate, true);
+      dv.setUint32(14, crc, true);
+      dv.setUint32(18, data.length, true);
+      dv.setUint32(22, data.length, true);
+      dv.setUint16(26, nameBytes.length, true);
+      dv.setUint16(28, 0, true);      // extra len
+      lh.set(nameBytes, 30);
+
+      parts.push(lh, data);
+
+      // Central directory header (46 + name)
+      var ch = new Uint8Array(46 + nameBytes.length);
+      var cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);      // version made by
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);      // extra
+      cv.setUint16(32, 0, true);      // comment
+      cv.setUint16(34, 0, true);      // disk
+      cv.setUint16(36, 0, true);      // internal attr
+      cv.setUint32(38, 0, true);      // external attr
+      cv.setUint32(42, offset, true); // local header offset
+      ch.set(nameBytes, 46);
+
+      central.push(ch);
+      cdSize += ch.length;
+      offset += lh.length + data.length;
+    });
+
+    // End of central directory (22)
+    var eocd = new Uint8Array(22);
+    var ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    var chunks = parts.concat(central, [eocd]);
+    var total = 0;
+    chunks.forEach(function (c) { total += c.length; });
+    var out = new Uint8Array(total);
+    var pos = 0;
+    chunks.forEach(function (c) { out.set(c, pos); pos += c.length; });
+    return out;
+  }
+
+  /* ------------------------------------------------------------ 원고 해석 */
+
+  var RE_CH = /^(?:#\s+\S|\d+\.\s*(?!\d))/;
+  var RE_SEC = /^(?:#{2,}\s+\S|\d+\.\d+\.?\s*\S)/;
+
+  function parseChapters(manuscript) {
+    var lines = String(manuscript || '').split(/\r?\n/);
+    var chapters = [];
+    var cur = null;
+
+    lines.forEach(function (raw) {
+      var t = raw.trim();
+      if (!t) { if (cur) cur.lines.push(''); return; }
+      if (RE_CH.test(t)) {
+        if (cur) chapters.push(cur);
+        cur = { title: t.replace(/^#\s+/, '').trim(), lines: [] };
+        return;
+      }
+      if (!cur) cur = { title: '본문', lines: [], untitled: true };
+      cur.lines.push(raw);
+    });
+    if (cur) chapters.push(cur);
+
+    chapters = chapters.filter(function (c) { return c.title || c.lines.join('').trim(); });
+    if (!chapters.length) {
+      chapters = [{ title: '본문', lines: [], untitled: true }];
+    }
+    return chapters;
+  }
+
+  function chapterBodyXhtml(ch) {
+    var out = [];
+    var hasText = false;
+    ch.lines.forEach(function (raw) {
+      var t = raw.trim();
+      if (!t) return;
+      if (RE_SEC.test(t)) {
+        out.push('      <h2 class="sec">' + xmlEsc(t.replace(/^#+\s+/, '')) + '</h2>');
+        hasText = true;
+        return;
+      }
+      if (RE_CH.test(t)) {
+        out.push('      <p class="subline">' + xmlEsc(t) + '</p>');
+        hasText = true;
+        return;
+      }
+      out.push('      <p>' + xmlEsc(t) + '</p>');
+      hasText = true;
+    });
+    if (!hasText) out.push('      <p class="empty">(내용 없음)</p>');
+    return out.join('\n');
+  }
+
+  /* ------------------------------------------------------------ XHTML 문서들 */
+
+  var XHTML_NS = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ko" lang="ko"';
+
+  function head(title) {
+    return '<head>\n    <meta charset="utf-8"/>\n    <title>' + xmlEsc(title) + '</title>\n' +
+      '    <link rel="stylesheet" type="text/css" href="../css/style.css"/>\n  </head>';
+  }
+
+  function titlePageXhtml(b) {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE html>',
+      '<html ' + XHTML_NS + '>',
+      '  ' + head(b.title || '제목 미정'),
+      '  <body>',
+      '    <section class="titlepage" epub:type="titlepage">',
+      '      <p class="kicker">' + xmlEsc(b.publisher || '미아북스') + '</p>',
+      '      <h1 class="book-title">' + xmlEsc(b.title || '제목 미정') + '</h1>',
+      b.sub ? '      <p class="sub">' + xmlEsc(b.sub) + '</p>' : '',
+      b.author ? '      <p class="author">' + xmlEsc(b.author) + ' 지음</p>' : '',
+      '      <p class="pub">' + xmlEsc(b.publisher || '미아북스') + '</p>',
+      '    </section>',
+      '  </body>',
+      '</html>'
+    ].filter(Boolean).join('\n');
+  }
+
+  function copyrightXhtml(b) {
+    var lines = String(b.colophonText || '').split(/\r?\n/).filter(function (l) { return l.trim(); });
+    var ps = lines.map(function (l) {
+      if (/^©/.test(l.trim())) return '      <p class="cp rights">' + xmlEsc(l.trim()) + '</p>';
+      return '      <p class="cp">' + xmlEsc(l.trim()) + '</p>';
+    }).join('\n');
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE html>',
+      '<html ' + XHTML_NS + '>',
+      '  ' + head('판권'),
+      '  <body>',
+      '    <section class="colophon" epub:type="copyright-page">',
+      '      <h1 class="colophon-title">판권</h1>',
+      ps,
+      '    </section>',
+      '  </body>',
+      '</html>'
+    ].join('\n');
+  }
+
+  function chapterXhtml(ch, docTitle) {
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE html>',
+      '<html ' + XHTML_NS + '>',
+      '  ' + head(ch.title + ' — ' + docTitle),
+      '  <body>',
+      '    <section class="chapter" epub:type="chapter">',
+      (ch.untitled ? '' : '      <h1 class="ch">' + xmlEsc(ch.title) + '</h1>'),
+      chapterBodyXhtml(ch),
+      '    </section>',
+      '  </body>',
+      '</html>'
+    ].filter(function (l) { return l !== ''; }).join('\n');
+  }
+
+  function navXhtml(b, chapters) {
+    var items = chapters.map(function (ch, i) {
+      return '      <li><a href="text/ch' + String(i + 1).padStart(3, '0') + '.xhtml">' + xmlEsc(ch.title) + '</a></li>';
+    }).join('\n');
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<!DOCTYPE html>',
+      '<html ' + XHTML_NS + '>',
+      '  ' + head('목차'),
+      '  <body>',
+      '    <nav epub:type="toc" id="toc" role="doc-toc">',
+      '      <h1>목차</h1>',
+      '      <ol>',
+      items,
+      '      </ol>',
+      '    </nav>',
+      '    <nav epub:type="landmarks" hidden="hidden">',
+      '      <h2>시작 위치</h2>',
+      '      <ol>',
+      '        <li><a epub:type="titlepage" href="text/titlepage.xhtml">표제지</a></li>',
+      '        <li><a epub:type="copyright-page" href="text/copyright.xhtml">판권지</a></li>',
+      '        <li><a epub:type="bodymatter" href="text/ch001.xhtml">본문</a></li>',
+      '      </ol>',
+      '    </nav>',
+      '  </body>',
+      '</html>'
+    ].join('\n');
+  }
+
+  function ncx(b, chapters, uid) {
+    var order = 0;
+    var points = [];
+    order += 1;
+    points.push(
+      '    <navPoint id="navPoint-' + order + '" playOrder="' + order + '">\n' +
+      '      <navLabel><text>표제지</text></navLabel>\n' +
+      '      <content src="text/titlepage.xhtml"/>\n' +
+      '    </navPoint>'
+    );
+    chapters.forEach(function (ch, i) {
+      order += 1;
+      points.push(
+        '    <navPoint id="navPoint-' + order + '" playOrder="' + order + '">\n' +
+        '      <navLabel><text>' + xmlEsc(ch.title) + '</text></navLabel>\n' +
+        '      <content src="text/ch' + String(i + 1).padStart(3, '0') + '.xhtml"/>\n' +
+        '    </navPoint>'
+      );
+    });
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="ko">',
+      '  <head>',
+      '    <meta name="dtb:uid" content="' + xmlEsc(uid) + '"/>',
+      '    <meta name="dtb:depth" content="1"/>',
+      '    <meta name="dtb:totalPageCount" content="0"/>',
+      '    <meta name="dtb:maxPageNumber" content="0"/>',
+      '  </head>',
+      '  <docTitle><text>' + xmlEsc(b.title || '제목 미정') + '</text></docTitle>',
+      '  <navMap>',
+      points.join('\n'),
+      '  </navMap>',
+      '</ncx>'
+    ].join('\n');
+  }
+
+  function contentOpf(b, chapters, uid) {
+    var items = [
+      '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+      '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
+      '    <item id="css" href="css/style.css" media-type="text/css"/>',
+      '    <item id="titlepage" href="text/titlepage.xhtml" media-type="application/xhtml+xml"/>',
+      '    <item id="copyright" href="text/copyright.xhtml" media-type="application/xhtml+xml"/>'
+    ];
+    var spine = [
+      '    <itemref idref="titlepage"/>',
+      '    <itemref idref="copyright"/>'
+    ];
+    chapters.forEach(function (ch, i) {
+      var id = 'ch' + String(i + 1).padStart(3, '0');
+      items.push('    <item id="' + id + '" href="text/' + id + '.xhtml" media-type="application/xhtml+xml"/>');
+      spine.push('    <itemref idref="' + id + '"/>');
+    });
+
+    var meta = [
+      '    <dc:identifier id="pub-id">urn:uuid:' + xmlEsc(uid) + '</dc:identifier>'
+    ];
+    if (b.isbn) meta.push('    <dc:identifier id="isbn">' + xmlEsc(b.isbn) + '</dc:identifier>');
+    meta.push('    <dc:title id="main-title">' + xmlEsc(b.title || '제목 미정') + '</dc:title>');
+    if (b.sub) {
+      meta.push('    <dc:title id="subtitle">' + xmlEsc(b.sub) + '</dc:title>');
+      meta.push('    <meta refines="#subtitle" property="title-type">subtitle</meta>');
+    }
+    if (b.author) meta.push('    <dc:creator id="creator">' + xmlEsc(b.author) + '</dc:creator>');
+    meta.push('    <dc:language>ko</dc:language>');
+    meta.push('    <dc:publisher>' + xmlEsc(b.publisher || '미아북스') + '</dc:publisher>');
+    meta.push('    <dc:date>' + xmlEsc(b.date) + '</dc:date>');
+    meta.push('    <dc:rights>' + xmlEsc(b.rights) + '</dc:rights>');
+    if (b.genre) meta.push('    <dc:subject>' + xmlEsc(b.genre) + '</dc:subject>');
+    if (b.description) meta.push('    <dc:description>' + xmlEsc(b.description) + '</dc:description>');
+    meta.push('    <meta property="dcterms:modified">' + xmlEsc(b.modified) + '</meta>');
+
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="ko">',
+      '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
+      meta.join('\n'),
+      '  </metadata>',
+      '  <manifest>',
+      items.join('\n'),
+      '  </manifest>',
+      '  <spine toc="ncx">',
+      spine.join('\n'),
+      '  </spine>',
+      '</package>'
+    ].join('\n');
+  }
+
+  var STYLE_CSS = [
+    'html { font-size: 100%; }',
+    'body { margin: 0 1em; font-family: "Nanum Myeongjo", "Noto Serif KR", serif; line-height: 1.75; color: #111; }',
+    'h1.ch { font-size: 1.5em; line-height: 1.4; margin: 1.2em 0 1.1em; page-break-before: always; }',
+    'h2.sec { font-size: 1.15em; margin: 1.5em 0 0.45em; page-break-after: avoid; }',
+    'p { margin: 0 0 0.7em; text-indent: 0; }',
+    'p.subline { font-weight: bold; }',
+    'p.empty { color: #888; }',
+    '.titlepage { text-align: center; padding-top: 28%; }',
+    '.titlepage .kicker { font-size: 0.85em; letter-spacing: 0.24em; color: #666; }',
+    '.titlepage .book-title { font-size: 2em; line-height: 1.35; margin: 0.8em 0 0.6em; }',
+    '.titlepage .sub { font-size: 1.05em; color: #444; }',
+    '.titlepage .author { margin-top: 2.2em; }',
+    '.titlepage .pub { margin-top: 4em; font-size: 0.85em; letter-spacing: 0.16em; color: #666; }',
+    '.colophon { font-size: 0.9em; line-height: 1.9; page-break-before: always; }',
+    '.colophon-title { font-size: 1.2em; margin: 1em 0 1em; letter-spacing: 0.08em; }',
+    '.colophon p.cp { margin: 0 0 0.35em; }',
+    '.colophon p.rights { margin-top: 1.2em; }'
+  ].join('\n');
+
+  /* ------------------------------------------------------------ 조립 */
+
+  /**
+   * opts = {
+   *   title, sub, author, publisher, genre, description,
+   *   date (YYYY-MM-DD), isbn, rights, colophonText, manuscript
+   * }
+   * @returns {{ blob: Blob, fileName: string, chapters: number, files: string[] }}
+   */
+  function build(opts) {
+    opts = opts || {};
+    var now = new Date();
+    var b = {
+      title: String(opts.title || '제목 미정').trim() || '제목 미정',
+      sub: String(opts.sub || '').trim(),
+      author: String(opts.author || '').trim(),
+      publisher: String(opts.publisher || '미아북스').trim() || '미아북스',
+      genre: String(opts.genre || '').trim(),
+      description: String(opts.description || '').trim(),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(opts.date || '') ? opts.date : isoDate(now),
+      isbn: String(opts.isbn || '').replace(/[^0-9Xx\-]/g, '').trim(),
+      rights: String(opts.rights || '').trim() || '© ' + now.getFullYear() + ' ' + (opts.author || '지은이') + '. All rights reserved. 무단 복제·배포·상업적 이용·AI 학습을 금지합니다.',
+      modified: isoStamp(now),
+      colophonText: opts.colophonText || ''
+    };
+    var uid = uuidLike([b.title, b.author, b.date, String(opts.manuscript || '').length].join('|'));
+
+    var chapters = parseChapters(opts.manuscript);
+    var docTitle = b.title;
+
+    var files = [];
+    // 1) mimetype — 반드시 첫 항목, 무압축(store), 여분 필드 없음
+    files.push({ name: 'mimetype', data: enc('application/epub+zip') });
+    files.push({
+      name: 'META-INF/container.xml',
+      data: enc([
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">',
+        '  <rootfiles>',
+        '    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>',
+        '  </rootfiles>',
+        '</container>'
+      ].join('\n'))
+    });
+    files.push({ name: 'OEBPS/content.opf', data: enc(contentOpf(b, chapters, uid)) });
+    files.push({ name: 'OEBPS/nav.xhtml', data: enc(navXhtml(b, chapters)) });
+    files.push({ name: 'OEBPS/toc.ncx', data: enc(ncx(b, chapters, uid)) });
+    files.push({ name: 'OEBPS/css/style.css', data: enc(STYLE_CSS) });
+    files.push({ name: 'OEBPS/text/titlepage.xhtml', data: enc(titlePageXhtml(b)) });
+    files.push({ name: 'OEBPS/text/copyright.xhtml', data: enc(copyrightXhtml(b)) });
+    chapters.forEach(function (ch, i) {
+      files.push({
+        name: 'OEBPS/text/ch' + String(i + 1).padStart(3, '0') + '.xhtml',
+        data: enc(chapterXhtml(ch, docTitle))
+      });
+    });
+
+    var zipBytes = zipStore(files);
+    var blob = new Blob([zipBytes], { type: 'application/epub+zip' });
+    return {
+      blob: blob,
+      bytes: zipBytes,
+      uid: uid,
+      chapters: chapters.length,
+      files: files.map(function (f) { return f.name; })
+    };
+  }
+
+  global.MiaEpub = {
+    build: build,
+    crc32: crc32,
+    zipStore: zipStore,
+    parseChapters: parseChapters
+  };
+})(window);

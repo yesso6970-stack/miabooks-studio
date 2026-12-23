@@ -1,5 +1,5 @@
 /* =========================================================
-   미아북스 AI 책 편집기 v2 — styles.css
+   미아북스 AI 책 편집기 v3 — styles.css
    종이(미색) + 미아 딥블루 + 테라코타 팔레트
    ========================================================= */
 
@@ -1375,7 +1375,234 @@ select {
 .spacer-8 { height: 8px; }
 .spacer-12 { height: 12px; }
 
+/* ---------- v3: 품질 리포트 ---------- */
+.quality-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.qmetric {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+
+.qmetric b {
+  display: block;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--brand);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmetric span { display: block; font-size: 11.5px; color: var(--ink-2); margin-top: 1px; }
+
+.quality-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.qcol { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 10px 8px; background: #FFFDFA; }
+
+.qcol-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.qcol-sub { font-size: 10.5px; font-weight: 600; color: var(--ink-3); }
+
+.qlist { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.qitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.qitem:hover { background: var(--surface-2); border-color: var(--line); }
+
+.qtext {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.qmeta {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.qmore { font-size: 11px; color: var(--ink-3); padding: 4px 7px 0; }
+
+/* ---------- v3: AI 빠른 다듬기 ---------- */
+.quick-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-target {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-radius: 999px;
+  padding: 2px 9px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-row { margin-top: 0; }
+.quick-row .btn {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  padding: 0 10px;
+  height: 40px;
+  font-size: 12.5px;
+}
+
+.quick-result {
+  margin-top: 10px;
+  border: 1px solid #E7CDBC;
+  background: #FFFBF7;
+  border-radius: 12px;
+  padding: 11px 12px;
+  min-width: 0;
+}
+
+.quick-result-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.quick-result-text {
+  margin-top: 8px;
+  background: #FFFFFF;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--serif);
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: var(--ink);
+}
+
+.quick-result-note { font-size: 11.5px; color: var(--ink-2); margin-top: 7px; }
+
+/* ---------- v3: 버전 스냅샷 ---------- */
+.edit-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.edit-side .card + .card { margin-top: 0; }
+
+.snap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 9px;
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.snap {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 9px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.snap-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+
+.snap-time {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.snap-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-3);
+  background: var(--bg-2);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.snap-tag.auto { background: var(--warn-soft); color: var(--warn); }
+
+.snap-meta {
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snap-acts { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+.snap-acts .btn { flex: 1 1 auto; }
+
+.icon-btn:disabled { opacity: .35; cursor: not-allowed; }
+.export-item .ico.wide { font-size: 10.5px; font-weight: 800; letter-spacing: 0; }
+
 /* ---------- Responsive tweaks ---------- */
+@media (max-width: 899px) {
+  .quality-cols { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .quality-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qmetric b { font-size: 16px; }
+}
 @media (max-width: 899px) {
   .grid-edit { grid-template-columns: 1fr; }
   .manuscript { min-height: 380px; }
