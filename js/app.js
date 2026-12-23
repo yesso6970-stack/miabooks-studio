@@ -1,6 +1,6 @@
 /* ============================================================================
-   미아북스 AI 책 편집기 v3 — js/app.js
-   화면 조작·품질 리포트·빠른 다듬기·스냅샷·내보내기 전부.
+   미아북스 AI 출판 스튜디오 — js/app.js
+   화면 조작·품질 리포트·빠른 다듬기·스냅샷·출간·유통·내보내기 전부.
    AI는 js/aiClient.js, EPUB 은 js/epub.js 를 통해서만 부릅니다.
    ========================================================================== */
 (function () {
@@ -182,10 +182,12 @@
         coverTemplate: 'solid', coverAccent: '#D4AF37', coverTextColor: '#FFFDF8',
         coverFont: 'serif', coverTitleScale: 100, coverTitlePos: 'top',
         coverTitleAlign: 'left', coverAuthorPos: 'left', coverLogoPos: 'right', coverBarcodePos: 'left',
-        coverImage: '', coverImageName: '', coverImageMode: 'front', coverImageDark: 0, coverImageIsFull: false
+        coverImage: '', coverImageName: '', coverImageMode: 'front', coverImageDark: 0, coverImageIsFull: false,
+        barcodeImage: '', barcodeImageName: ''
       },
       colophon: { date: '', price: '', isbnP: '', isbnE: '', reg: '', email: '' },
       checklist: {},
+      publish: { checks: {} },
       suggestions: []
     };
   }
@@ -234,6 +236,7 @@
   }, 400);
 
   function save(immediate) {
+    if (document.getElementById('panel-publish')) renderPublish();
     if (immediate) {
       tryPersist();
       return;
@@ -252,7 +255,8 @@
       manuscript: state.manuscript,
       layout: state.layout,
       colophon: state.colophon,
-      checklist: state.checklist
+      checklist: state.checklist,
+      publish: state.publish
     };
   }
 
@@ -272,6 +276,8 @@
     state.outlineSource = typeof data.outlineSource === 'string' ? data.outlineSource : (state.outline.length ? 'file' : '');
     state.manuscript = typeof data.manuscript === 'string' ? data.manuscript : '';
     state.checklist = (data.checklist && typeof data.checklist === 'object') ? data.checklist : {};
+    var pubRaw = (data.publish && typeof data.publish === 'object') ? data.publish.checks : null;
+    state.publish = { checks: (pubRaw && typeof pubRaw === 'object') ? Object.assign({}, pubRaw) : {} };
     state.suggestions = [];
     if (typeof state.plan.styleMemo !== 'string') state.plan.styleMemo = '';
   }
@@ -305,6 +311,7 @@
     try { sessionStorage.setItem(TAB_KEY, name); } catch (e) {}
     if (name === 'layout') { renderCover(); }
     if (name === 'export') { updateExportStats(); }
+    if (name === 'publish') { renderPublish(); }
     if (name === 'edit') { updateQuickTargetLabel(); }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -394,6 +401,34 @@
     modal.hidden = true;
     document.body.style.overflow = '';
     if (lastFocused && typeof lastFocused.focus === 'function') lastFocused.focus();
+  }
+
+  /* ------------------------------------------------------------- 약관·정책 모달 */
+
+  var LEGAL_MODALS = { terms: 'legalModalTerms', privacy: 'legalModalPrivacy', copyright: 'legalModalCopyright' };
+
+  function openLegalModal(kind) {
+    var el = byId(LEGAL_MODALS[kind]);
+    if (!el) return;
+    el.hidden = false;
+    document.body.style.overflow = 'hidden';
+    var body = el.querySelector('.modal-body');
+    if (body) body.scrollTop = 0;
+    var closeBtn = el.querySelector('[data-legal-close]');
+    if (closeBtn) setTimeout(function () { try { closeBtn.focus({ preventScroll: true }); } catch (e) { closeBtn.focus(); } }, 30);
+  }
+
+  function closeLegalModal(bd) {
+    if (!bd || bd.hidden) return;
+    bd.hidden = true;
+    var ai = byId('aiModal');
+    document.body.style.overflow = (ai && !ai.hidden) ? 'hidden' : '';
+  }
+
+  function closeAllLegalModals() {
+    $all('.legal-backdrop').forEach(function (bd) { bd.hidden = true; });
+    var ai = byId('aiModal');
+    document.body.style.overflow = (ai && !ai.hidden) ? 'hidden' : '';
   }
 
   function showTestResult(kind, text) {
@@ -2542,6 +2577,8 @@
     l.coverImageIsFull = !!l.coverImageIsFull;
     l.coverImage = typeof l.coverImage === 'string' ? l.coverImage : '';
     if (!l.coverImage) l.coverImageName = '';
+    l.barcodeImage = typeof l.barcodeImage === 'string' ? l.barcodeImage : '';
+    if (!l.barcodeImage) l.barcodeImageName = '';
 
     var cc = byId('c_coverColor'); if (cc) cc.value = l.coverColor;
     var cv = byId('c_coverColorVal'); if (cv) cv.textContent = l.coverColor.toUpperCase();
@@ -2591,6 +2628,84 @@
       }
     }
     var clr = byId('btnClearCoverImg'); if (clr) clr.disabled = !l.coverImage;
+    syncBarcodeControls();
+  }
+
+  /** 실제 ISBN 바코드 파일 입력 상태 표시 */
+  function syncBarcodeControls() {
+    var l = state.layout;
+    var info = byId('barcodeImgInfo');
+    if (info) {
+      info.classList.toggle('hidden', !l.barcodeImage);
+      if (l.barcodeImage) {
+        var nm = byId('barcodeImgName'); if (nm) nm.textContent = l.barcodeImageName || '실제 바코드 이미지';
+        var sz = byId('barcodeImgSize'); if (sz) sz.textContent = '약 ' + Math.max(1, Math.round(l.barcodeImage.length * 0.75 / 1024)) + 'KB';
+      }
+    }
+    var clr = byId('btnClearBarcodeImg'); if (clr) clr.disabled = !l.barcodeImage;
+    var note = byId('barcodeNote');
+    if (note) {
+      note.textContent = l.barcodeImage
+        ? '✅ 실제 바코드 이미지가 적용됐어요. 미리보기와 [펼침표지 PNG로 받기]에 함께 그려져요.'
+        : '※ 기본 바코드는 위치 확인용 모형이에요. 실제 인쇄소 제출 전엔 국립중앙도서관에서 받은 바코드 파일을 올려 주세요!';
+      note.classList.toggle('is-ok', !!l.barcodeImage);
+    }
+  }
+
+  var barcodeImgEl = null;
+  var barcodeImgSrc = '';
+
+  function loadBarcodeImageEl(src, cb) {
+    if (!src) { cb(null); return; }
+    if (barcodeImgEl && barcodeImgSrc === src && barcodeImgEl.complete && barcodeImgEl.naturalWidth) { cb(barcodeImgEl); return; }
+    var img = new Image();
+    img.onload = function () { barcodeImgEl = img; barcodeImgSrc = src; cb(img); };
+    img.onerror = function () { cb(null); };
+    img.src = src;
+  }
+
+  function handleBarcodeFile(file) {
+    if (!file) return;
+    var okType = /^image\/(png|jpeg|svg\+xml)$/.test(file.type || '') || /\.(png|jpe?g|svg)$/i.test(file.name || '');
+    if (!okType) {
+      toast('바코드 파일은 PNG · JPG · SVG 이미지만 올릴 수 있어요.', true);
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast('바코드 파일이 2MB보다 커요. 작은 PNG나 JPG로 올려 주세요.', true);
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () { toast('바코드 파일을 읽지 못했어요. 다른 파일로 다시 시도해 주세요.', true); };
+    reader.onload = function () {
+      var dataUrl = String(reader.result || '');
+      var probe = new Image();
+      probe.onload = function () {
+        state.layout.barcodeImage = dataUrl;
+        state.layout.barcodeImageName = file.name || '바코드 이미지';
+        barcodeImgEl = probe;
+        barcodeImgSrc = dataUrl;
+        syncBarcodeControls();
+        renderCover();
+        save();
+        toast('실제 바코드 이미지를 넣었어요. 미리보기와 펼침표지 PNG에 함께 그려져요');
+      };
+      probe.onerror = function () { toast('바코드 이미지를 열지 못했어요. PNG · JPG 파일로 다시 시도해 주세요.', true); };
+      probe.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function clearBarcodeImage() {
+    state.layout.barcodeImage = '';
+    state.layout.barcodeImageName = '';
+    barcodeImgEl = null;
+    barcodeImgSrc = '';
+    var inp = byId('c_barcodeImage'); if (inp) inp.value = '';
+    syncBarcodeControls();
+    renderCover();
+    save();
+    toast('바코드를 지우고 기본 모형으로 되돌렸어요');
   }
 
   function renderCover() {
@@ -2652,9 +2767,16 @@
     bc.style.alignSelf = l.coverBarcodePos === 'hide' ? 'auto'
       : (l.coverBarcodePos === 'center' ? 'center' : (l.coverBarcodePos === 'right' ? 'flex-end' : 'flex-start'));
 
-    var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-0';
-    var price = byId('k_price').value.trim() || '15,000원';
-    byId('pvBarcode').innerHTML = '<div class="bars"></div>ISBN ' + esc(isbn) + '<br>' + esc(price);
+    var bcOut = byId('pvBarcode');
+    if (state.layout.barcodeImage) {
+      bcOut.classList.add('has-barcode-img');
+      bcOut.innerHTML = '<img src="' + esc(state.layout.barcodeImage) + '" alt="실제 ISBN 바코드 이미지">';
+    } else {
+      bcOut.classList.remove('has-barcode-img');
+      var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-0';
+      var price = byId('k_price').value.trim() || '15,000원';
+      bcOut.innerHTML = '<div class="bars"></div>ISBN ' + esc(isbn) + '<br>' + esc(price);
+    }
 
     // 본문 조판 미리보기 — 문단(<p>)마다 호흡을 살려 실제 책 페이지처럼 보여 줍니다.
     renderTypesetPreview(n.l);
@@ -2847,12 +2969,13 @@
     var pr = n.pr, l = n.l, bleed = l.bleed;
     var W, H;
     if (mode === 'spread') { W = 1800; H = Math.round(1800 * n.totalH / n.totalW); }
+    else if (mode === 'fronttrim') { W = 1600; H = Math.round(1600 * pr.h / pr.w); }
     else { W = 1200; H = Math.round(1200 * (pr.h + bleed * 2) / (pr.w + bleed)); }
     return { W: W, H: H, pr: pr, l: l, bleed: bleed, spineMm: n.spine, totalW: n.totalW, totalH: n.totalH };
   }
 
-  function buildCoverCanvas(mode, img) {
-    mode = mode === 'front' ? 'front' : 'spread';
+  function buildCoverCanvas(mode, img, barcodeImg) {
+    mode = (mode === 'front' || mode === 'fronttrim') ? mode : 'spread';
     var m = coverMetrics(mode);
     var W = m.W, H = m.H, l = m.l, pr = m.pr, bleed = m.bleed;
     var cv = document.createElement('canvas');
@@ -2944,6 +3067,22 @@
       ctx.save();
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(bx, y, bw, bh);
+      // 실제 바코드 이미지가 올라와 있으면 흰 안전 박스 안에 비율을 유지해 그립니다.
+      if (barcodeImg && barcodeImg.complete && barcodeImg.naturalWidth) {
+        var pad = Math.max(2, bpad * 0.7);
+        var boxW = bw - pad * 2;
+        var boxH = bh - pad * 2;
+        var sc = Math.min(boxW / barcodeImg.naturalWidth, boxH / barcodeImg.naturalHeight);
+        var dw = Math.max(1, Math.round(barcodeImg.naturalWidth * sc));
+        var dh = Math.max(1, Math.round(barcodeImg.naturalHeight * sc));
+        var dx = bx + (bw - dw) / 2;
+        var dy = y + (bh - dh) / 2;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(barcodeImg, dx, dy, dw, dh);
+        ctx.restore();
+        return;
+      }
       var barsH = bh * 0.4;
       var unit = Math.max(1, (bw - bpad * 2) / 90);
       var end = bx + bw - bpad;
@@ -3149,24 +3288,51 @@
 
   function exportCoverPng() {
     readLayout();
+    readPlan();
+    readColophon();
     var btn = byId('btnDlCoverPng');
+    if (btn) btn.disabled = true;
+    loadCoverImageEl(state.layout.coverImage, function (img) {
+      loadBarcodeImageEl(state.layout.barcodeImage, function (bimg) {
+        if (btn) btn.disabled = false;
+        var cv;
+        try { cv = buildCoverCanvas('spread', img, bimg); }
+        catch (e) { toast('펼침표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
+        var name = safeFileName('_펼침표지.png');
+        if (cv.toBlob) {
+          cv.toBlob(function (blob) {
+            if (!blob) { toast('PNG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
+            download(name, blob, 'image/png');
+            toast('펼침표지 PNG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px)');
+          }, 'image/png');
+        } else {
+          download(name, dataUrlBytes(cv.toDataURL('image/png')), 'image/png');
+          toast('펼침표지 PNG를 내려받았어요');
+        }
+      });
+    });
+  }
+
+  /** 전자책 표지용 앞표지 JPG (앞표지만 · 도련 없음 · 재단 판형 비율) */
+  function exportFrontCoverJpg() {
+    readLayout();
+    readPlan();
+    readColophon();
+    var btn = byId('btnDlFrontJpg');
     if (btn) btn.disabled = true;
     loadCoverImageEl(state.layout.coverImage, function (img) {
       if (btn) btn.disabled = false;
       var cv;
-      try { cv = buildCoverCanvas('spread', img); }
-      catch (e) { toast('펼침표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
-      var name = safeFileName('_펼침표지.png');
-      if (cv.toBlob) {
-        cv.toBlob(function (blob) {
-          if (!blob) { toast('PNG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
-          download(name, blob, 'image/png');
-          toast('펼침표지 PNG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px)');
-        }, 'image/png');
-      } else {
-        download(name, dataUrlBytes(cv.toDataURL('image/png')), 'image/png');
-        toast('펼침표지 PNG를 내려받았어요');
-      }
+      try { cv = buildCoverCanvas('fronttrim', img); }
+      catch (e) { toast('앞표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
+      var name = safeFileName('_앞표지.jpg');
+      var finish = function (blob) {
+        if (!blob) { toast('JPG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
+        download(name, blob, 'image/jpeg');
+        toast('앞표지 JPG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px · 전자책 표지용)');
+      };
+      if (cv.toBlob) cv.toBlob(finish, 'image/jpeg', 0.92);
+      else download(name, dataUrlBytes(cv.toDataURL('image/jpeg', 0.92)), 'image/jpeg');
     });
   }
 
@@ -3402,6 +3568,197 @@
     byId('exPages').textContent = Math.max(0, Math.ceil(chars / 600)) + '쪽';
   }
 
+  /* ------------------------------------------------------------- 6번 · 출간·유통 */
+
+  var PUB_CHECK_KEYS = ['bookk_prep', 'bookk_submit', 'upaper_prep', 'upaper_submit', 'kdp_prep', 'kdp_submit', 'nl_done'];
+
+  function publishChapters() {
+    var list = [];
+    if (state.outline && state.outline.length) {
+      state.outline.forEach(function (ch, i) {
+        list.push({
+          title: (i + 1) + '. ' + String(ch.title || ((i + 1) + '장')).trim(),
+          sections: (ch.sections || []).map(function (s) { return String((s && s.title) || '').trim(); }).filter(Boolean)
+        });
+      });
+      return list;
+    }
+    var cur = null;
+    String(state.manuscript || '').split(/\r?\n/).forEach(function (line) {
+      var t = line.trim();
+      if (!t) return;
+      if (/^(?:#\s+|\d+\.\s*(?!\d))/.test(t)) {
+        cur = { title: t.replace(/^#\s+/, ''), sections: [] };
+        list.push(cur);
+      } else if (cur && /^(?:#{2,}\s+|\d+\.\d+\.?\s*\S)/.test(t)) {
+        cur.sections.push(t.replace(/^#+\s+/, ''));
+      }
+    });
+    return list;
+  }
+
+  function buildBookDesc() {
+    return String(state.layout.backText || '').trim();
+  }
+
+  function buildTocText() {
+    var chapters = publishChapters();
+    if (!chapters.length) return '';
+    var lines = [];
+    chapters.forEach(function (ch) {
+      lines.push(ch.title);
+      ch.sections.forEach(function (s) { lines.push('  · ' + s); });
+    });
+    return lines.join('\n');
+  }
+
+  function buildIsbnText() {
+    var p = String(state.colophon.isbnP || '').trim();
+    var e = String(state.colophon.isbnE || '').trim();
+    if (p && e) return '종이책 ISBN: ' + p + '\n전자책 ISBN: ' + e;
+    return p || e || '';
+  }
+
+  function buildPublishMeta() {
+    var p = state.plan, c = state.colophon, l = state.layout;
+    var n = layoutNumbers();
+    var lines = [];
+    lines.push('제목: ' + (p.title || '(제목 미정)'));
+    if (p.sub) lines.push('부제: ' + p.sub);
+    lines.push('지은이: ' + (p.author || '(지은이 미정)'));
+    lines.push('출판사: ' + (p.publisher || '미아북스'));
+    lines.push('장르: ' + (p.genre || ''));
+    lines.push('판형·쪽수: ' + n.pr.name + ' (' + n.pr.w + '×' + n.pr.h + 'mm) · ' + l.pages + '쪽');
+    lines.push('종이책 ISBN: ' + (c.isbnP || '미발급'));
+    lines.push('전자책 ISBN: ' + (c.isbnE || '없음'));
+    lines.push('');
+    lines.push('■ 책 소개글');
+    lines.push(buildBookDesc() || '(뒷표지 소개글이 아직 없어요 — 3번 조판·표지에서 입력할 수 있어요.)');
+    lines.push('');
+    lines.push('■ 목차');
+    lines.push(buildTocText() || '(목차가 아직 없어요 — 1번 기획·초안에서 목차를 만들어 보세요.)');
+    return lines.join('\n');
+  }
+
+  function updatePubBadge(el, ok, okText, warnText) {
+    if (!el) return;
+    el.textContent = (ok ? '✅ ' : '⚠️ ') + (ok ? okText : warnText);
+    el.classList.remove('ok', 'warn', 'bad');
+    el.classList.add(ok ? 'ok' : 'warn');
+  }
+
+  function renderPublish() {
+    if (!byId('panel-publish')) return;
+    var p = state.plan, c = state.colophon, l = state.layout;
+    if (!state.publish) state.publish = { checks: {} };
+    if (!state.publish.checks) state.publish.checks = {};
+    var n = layoutNumbers();
+    var okCount = 0, totalCount = 0;
+
+    // ----- 종이책 (POD · 인쇄용 PDF)
+    totalCount++; okCount++; // 판형은 프리셋 중 하나로 항상 정해져 있습니다
+    byId('pubPaperTrim').textContent = n.pr.name + ' (' + n.pr.w + '×' + n.pr.h + 'mm)';
+    updatePubBadge(byId('pubPaperTrimBadge'), true, '준비됨', '확인 필요');
+
+    var std = trimStandard(l.preset).standard;
+    var bleedStd = num(std.bleed, 3);
+    var bleedOk = num(l.bleed, 0) + 0.001 >= bleedStd;
+    totalCount++; if (bleedOk) okCount++;
+    byId('pubPaperBleed').textContent = l.bleed + 'mm' + (bleedOk ? ' (표준 ' + bleedStd + 'mm)' : ' — 표준 ' + bleedStd + 'mm로 맞춰 주세요');
+    updatePubBadge(byId('pubPaperBleedBadge'), bleedOk, '준비됨', '확인 필요');
+
+    var spineOk = n.spine > 0;
+    totalCount++; if (spineOk) okCount++;
+    byId('pubPaperSpine').textContent = n.spine.toFixed(1) + 'mm (' + l.pages + '쪽 · ' + l.paper + 'mm 종이 기준 자동 계산)';
+    updatePubBadge(byId('pubPaperSpineBadge'), spineOk, '준비됨', '확인 필요');
+
+    var spreadOk = n.totalW > 0 && n.totalH > 0;
+    totalCount++; if (spreadOk) okCount++;
+    byId('pubPaperSpread').textContent = n.totalW.toFixed(1) + ' × ' + n.totalH.toFixed(1) + 'mm (도련 포함 · PNG는 3번에서 내려받기)';
+    updatePubBadge(byId('pubPaperSpreadBadge'), spreadOk, 'PNG 준비됨', '확인 필요');
+
+    var isbnP = String(c.isbnP || '').trim();
+    totalCount++; if (isbnP) okCount++;
+    byId('pubPaperIsbn').textContent = isbnP || '아직 없음';
+    updatePubBadge(byId('pubPaperIsbnBadge'), !!isbnP, '준비됨', '확인 필요');
+
+    // ----- 전자책 (EPUB 3)
+    totalCount++; okCount++; // 리플로우어블 EPUB 3는 앱이 항상 만들어 줍니다
+    updatePubBadge(byId('pubEbookReflowBadge'), true, 'EPUB 3', '확인 필요');
+
+    var hasCoverImg = !!l.coverImage;
+    var hasTitle = !!String(p.title || '').trim();
+    var coverOk = hasCoverImg || hasTitle;
+    totalCount++; if (coverOk) okCount++;
+    byId('pubEbookCover').textContent = hasCoverImg
+      ? ('내 표지 이미지: ' + (l.coverImageName || '업로드됨'))
+      : (coverOk ? '제목·표지 디자인으로 자동 생성 (5번 EPUB 포함)' : '제목을 먼저 입력해 주세요');
+    var coverBadge = byId('pubEbookCoverBadge');
+    updatePubBadge(coverBadge, coverOk, '준비됨', '확인 필요');
+    if (coverBadge) coverBadge.dataset.jump = (coverOk ? 'layout' : 'plan');
+
+    var isbnE = String(c.isbnE || '').trim();
+    totalCount++; if (isbnE) okCount++;
+    byId('pubEbookIsbn').textContent = isbnE || '아직 없음';
+    updatePubBadge(byId('pubEbookIsbnBadge'), !!isbnE, '준비됨', '확인 필요');
+
+    var chapters = publishChapters();
+    var tocOk = chapters.length > 0;
+    totalCount++; if (tocOk) okCount++;
+    byId('pubEbookToc').textContent = tocOk ? (chapters.length + '장 · 목차 있음') : '아직 없음';
+    updatePubBadge(byId('pubEbookTocBadge'), tocOk, '준비됨', '확인 필요');
+
+    var specBadge = byId('pubSpecBadge');
+    if (specBadge) {
+      specBadge.textContent = okCount + ' / ' + totalCount + ' 준비됨';
+      specBadge.className = 'badge ' + (okCount === totalCount ? 'ok' : (okCount >= totalCount - 2 ? 'brand' : 'warn'));
+    }
+
+    // ----- 채널별 진행 체크박스
+    $all('[data-pub-chk]').forEach(function (inp) {
+      var k = inp.dataset.pubChk;
+      var onState = !!state.publish.checks[k];
+      inp.checked = onState;
+      var lbl = inp.closest('.pub-check');
+      if (lbl) lbl.classList.toggle('done', onState);
+    });
+    var doneN = PUB_CHECK_KEYS.filter(function (k) { return !!state.publish.checks[k]; }).length;
+    var chBadge = byId('pubChannelBadge');
+    if (chBadge) {
+      chBadge.textContent = doneN + ' / ' + PUB_CHECK_KEYS.length + ' 완료';
+      chBadge.className = 'badge ' + (doneN === PUB_CHECK_KEYS.length ? 'ok' : 'brand');
+    }
+
+    // ----- 등록용 책 정보 미리보기
+    var prev = byId('pubMetaPreview');
+    if (prev) prev.textContent = buildPublishMeta();
+  }
+
+  function jumpFromPublish(target) {
+    if (!target) return;
+    if (target === 'plan' || target === 'layout' || target === 'colophon') {
+      switchTab(target);
+      if (target === 'layout') {
+        setTimeout(function () {
+          var el = byId('coverPreview');
+          if (el) { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); } }
+        }, 90);
+      }
+      return;
+    }
+    if (target === 'k_isbnP' || target === 'k_isbnE') {
+      switchTab('colophon');
+      var field = byId(target);
+      if (!field) return;
+      setTimeout(function () {
+        try { field.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { field.scrollIntoView(); }
+        try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); }
+        field.classList.add('isbn-focus-flash');
+        setTimeout(function () { field.classList.remove('isbn-focus-flash'); }, 1300);
+      }, 90);
+    }
+  }
+
   function manuscriptToPlain() {
     var ms = (state.manuscript || '').trim();
     return ms ? ms + '\n\n────────────────\n\n' + buildColophon() + '\n' : buildColophon() + '\n';
@@ -3578,7 +3935,9 @@
     on(byId('btnCloseAIModal2'), 'click', closeAIModal);
     on(byId('aiModal'), 'click', function (e) { if (e.target === byId('aiModal')) closeAIModal(); });
     on(document, 'keydown', function (e) {
-      if (e.key === 'Escape' && !byId('aiModal').hidden) closeAIModal();
+      if (e.key !== 'Escape') return;
+      if (!byId('aiModal').hidden) closeAIModal();
+      closeAllLegalModals();
     });
     on(byId('aiProvider'), 'change', handleProviderChange);
     on(byId('aiModel'), 'change', function () { AI.setModel(byId('aiModel').value); });
@@ -3592,6 +3951,17 @@
     on(byId('btnSaveKey'), 'click', saveKeyFromModal);
     on(byId('btnTestKey'), 'click', testKey);
     on(byId('btnDeleteKey'), 'click', deleteKeyFromModal);
+
+    // 약관·정책 모달 (푸터 링크)
+    $all('.footer-legal-link').forEach(function (b) {
+      on(b, 'click', function () { openLegalModal(b.dataset.legal); });
+    });
+    $all('.legal-backdrop').forEach(function (bd) {
+      on(bd, 'click', function (e) { if (e.target === bd) closeLegalModal(bd); });
+      $all('[data-legal-close]', bd).forEach(function (b) {
+        on(b, 'click', function () { closeLegalModal(bd); });
+      });
+    });
 
     // 2번 · 원고 글자 크기 A− / A+
     on(byId('btnFontMinus'), 'click', function () { changeEditorFontSize(-1); });
@@ -3918,6 +4288,13 @@
 
     on(byId('btnClearCoverImg'), 'click', clearCoverImage);
     on(byId('btnDlCoverPng'), 'click', exportCoverPng);
+    on(byId('btnDlFrontJpg'), 'click', exportFrontCoverJpg);
+    on(byId('c_barcodeImage'), 'change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (file) handleBarcodeFile(file);
+      e.target.value = '';
+    });
+    on(byId('btnClearBarcodeImg'), 'click', clearBarcodeImage);
 
     on(byId('c_backText'), 'input', function () {
       state.layout.backText = byId('c_backText').value;
@@ -4071,6 +4448,52 @@
       save(true);
       toast('빈 책으로 새로 시작해요');
     });
+
+    // 6번 · 출간·유통
+    on(byId('panel-publish'), 'click', function (e) {
+      var b = e.target.closest('[data-jump]');
+      if (b) jumpFromPublish(b.dataset.jump);
+    });
+    on(byId('panel-publish'), 'change', function (e) {
+      var inp = e.target.closest('[data-pub-chk]');
+      if (!inp) return;
+      if (!state.publish) state.publish = { checks: {} };
+      if (!state.publish.checks) state.publish.checks = {};
+      state.publish.checks[inp.dataset.pubChk] = !!inp.checked;
+      var lbl = inp.closest('.pub-check');
+      if (lbl) lbl.classList.toggle('done', !!inp.checked);
+      save(true);
+    });
+    on(byId('btnPubCopyAll'), 'click', function () {
+      copyText(buildPublishMeta(), '등록용 책 정보를 복사했어요');
+    });
+    on(byId('btnPubCopyDesc'), 'click', function () {
+      var desc = buildBookDesc();
+      if (!desc) {
+        toast('3번 조판·표지의 뒷표지 소개글을 먼저 입력해 주세요');
+        switchTab('layout');
+        return;
+      }
+      copyText(desc, '책 소개글을 복사했어요');
+    });
+    on(byId('btnPubCopyToc'), 'click', function () {
+      var toc = buildTocText();
+      if (!toc) {
+        toast('목차가 아직 없어요. 1번 기획·초안에서 목차를 만들어 주세요');
+        switchTab('plan');
+        return;
+      }
+      copyText(toc, '목차를 복사했어요');
+    });
+    on(byId('btnPubCopyIsbn'), 'click', function () {
+      var isbn = buildIsbnText();
+      if (!isbn) {
+        toast('4번 판권지·출간에서 ISBN을 먼저 입력해 주세요');
+        jumpFromPublish('k_isbnP');
+        return;
+      }
+      copyText(isbn, 'ISBN을 복사했어요');
+    });
   }
 
   /* ------------------------------------------------------------- 샘플 자료 */
@@ -4122,6 +4545,7 @@
     renderCover();
     renderColophon();
     updateExportStats();
+    renderPublish();
     renderSnaps();
     updateQuickTargetLabel();
     bindEvents();

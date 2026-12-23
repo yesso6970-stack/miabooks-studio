@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>미아북스 AI 책 편집기</title>
-<meta name="description" content="기획부터 교정·조판·판권지·EPUB 3 전자책 내보내기까지 한 화면에서. 내 AI 키로 실제 교정과 초안을 쓰는 1인 출판 편집기.">
+<title>미아북스 AI 출판 스튜디오</title>
+<meta name="description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서">
 <meta name="theme-color" content="#FCFAF5">
 <link rel="canonical" href="https://yesso6970-stack.github.io/miabooks-ai-editor/">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
@@ -13,18 +13,18 @@
 <!-- Open Graph / 링크 미리보기 (카카오톡·페이스북·X) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="미아북스">
-<meta property="og:title" content="미아북스 AI 책 편집기">
-<meta property="og:description" content="1번 기획·초안부터 2번 원고 품질 리포트·AI 교정([수락/거절])·빠른 다듬기, 조판·표지·판권지·EPUB 3 전자책·PDF 인쇄까지 한 화면에서 — 미아북스">
+<meta property="og:title" content="미아북스 AI 출판 스튜디오">
+<meta property="og:description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서 — 미아북스">
 <meta property="og:image" content="https://yesso6970-stack.github.io/miabooks-ai-editor/og-image.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="미아북스 AI 책 편집기 — 기획부터 교정·조판·판권지·EPUB·PDF 인쇄까지 한 화면에서">
+<meta property="og:image:alt" content="미아북스 AI 출판 스튜디오 — 1번 기획부터 6번 출간·유통까지 한 화면에서">
 <meta property="og:url" content="https://yesso6970-stack.github.io/miabooks-ai-editor/">
 <meta property="og:locale" content="ko_KR">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="미아북스 AI 책 편집기">
-<meta name="twitter:description" content="1번 기획·초안부터 2번 원고 품질 리포트·AI 교정([수락/거절])·빠른 다듬기, 조판·표지·판권지·EPUB 3 전자책·PDF 인쇄까지 한 화면에서 — 미아북스">
+<meta name="twitter:title" content="미아북스 AI 출판 스튜디오">
+<meta name="twitter:description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서 — 미아북스">
 <meta name="twitter:image" content="https://yesso6970-stack.github.io/miabooks-ai-editor/og-image.png">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -39,8 +39,8 @@
         <img src="assets/miabooks-logo.png" alt="미아북스 로고" width="48" height="48" decoding="async">
       </a>
       <div class="brand-text">
-        <h1 class="brand-title">미아북스 AI 책 편집기 <span class="ver">v3</span></h1>
-        <p class="brand-sub">1번 기획 → 5번 내보내기, 원고 분석·빠른 다듬기·EPUB 3까지 한 화면에서</p>
+        <h1 class="brand-title">미아북스 AI 출판 스튜디오</h1>
+        <p class="brand-sub">1번 기획 → 6번 출간·유통, 원고 분석·빠른 다듬기·EPUB 3·유통 준비까지 한 화면에서</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -68,6 +68,9 @@
     </button>
     <button type="button" class="tab" role="tab" id="tab-export" data-tab="export" aria-selected="false" aria-controls="panel-export">
       <span class="num">5번</span> 내보내기
+    </button>
+    <button type="button" class="tab" role="tab" id="tab-publish" data-tab="publish" aria-selected="false" aria-controls="panel-publish">
+      <span class="num">6번</span> 출간·유통
     </button>
   </nav>
 
@@ -590,6 +593,18 @@
                 <button type="button" class="isbn-jump-link" id="btnIsbnJump">ISBN 번호는 4번 판권지·출간에서 입력해요 <span aria-hidden="true">→</span></button>
                 <button type="button" class="btn xs ghost isbn-copy-btn" id="btnCopyIsbnTab3" title="입력한 ISBN을 클립보드에 복사해요">ISBN 복사</button>
               </div>
+              <div class="barcode-upload" id="barcodeUploadRow">
+                <label class="lbl" for="c_barcodeImage">실제 바코드 파일 올리기 (PNG/JPG/SVG)</label>
+                <div class="barcode-upload-row">
+                  <input type="file" id="c_barcodeImage" accept="image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg" class="file-input">
+                  <button type="button" class="btn xs ghost" id="btnClearBarcodeImg" disabled>바코드 지우기</button>
+                </div>
+                <div class="img-info hidden" id="barcodeImgInfo">
+                  <span class="img-info-name" id="barcodeImgName"></span>
+                  <span class="img-info-size" id="barcodeImgSize"></span>
+                </div>
+                <p class="barcode-note" id="barcodeNote">※ 기본 바코드는 위치 확인용 모형이에요. 실제 인쇄소 제출 전엔 국립중앙도서관에서 받은 바코드 파일을 올려 주세요!</p>
+              </div>
               <p class="field-note">모든 위치는 재단·도련 안전 여백 안에서만 움직여요.</p>
             </div>
           </div>
@@ -737,9 +752,10 @@
 
           <div class="btn-row" style="margin-top:10px;">
             <button type="button" class="btn sm primary block" id="btnDlCoverPng">펼침표지 PNG로 받기</button>
+            <button type="button" class="btn sm block" id="btnDlFrontJpg">앞표지 JPG 따로 받기</button>
           </div>
           <p class="hint" style="margin-top:7px;">
-            지금 보이는 펼침표지(뒷표지·책등·앞표지)를 인쇄용 고해상도 PNG 한 장으로 내려받아요.
+            펼침표지 PNG는 인쇄용(뒷표지·책등·앞표지 전체), 앞표지 JPG는 유페이퍼·교보·아마존 KDP 전자책 표지용으로 앞표지만 도련 없이 담아요.
           </p>
         </div>
       </div><!-- /.layout-shell -->
@@ -900,6 +916,248 @@
       </div>
     </section>
 
+    <!-- ==================================================== -->
+    <!-- 6번 · 출간·유통                                       -->
+    <!-- ==================================================== -->
+    <section class="panel" id="panel-publish" role="tabpanel" aria-labelledby="tab-publish">
+      <div class="panel-head">
+        <span class="step-num">6번</span>
+        <div>
+          <h2>출간·유통</h2>
+          <p>종이책·전자책 규격을 자동으로 점검하고, 부크크·유페이퍼·아마존 KDP·국립중앙도서관 납본 순서와 등록 문구까지 한 화면에서 준비해요.</p>
+        </div>
+      </div>
+
+      <!-- ① 종이책 vs 전자책 규격 자동 점검표 -->
+      <div class="card pub-spec-card" id="pubSpecCard">
+        <div class="card-title">
+          <span class="t">종이책 vs 전자책 규격 자동 점검표</span>
+          <span class="badge brand" id="pubSpecBadge">확인 중…</span>
+        </div>
+
+        <div class="pub-spec-grid">
+          <div class="pub-spec-col">
+            <div class="pub-spec-head">
+              <span class="pub-spec-ico" aria-hidden="true">📄</span>
+              <span class="pub-spec-name">종이책</span>
+              <span class="pub-spec-tag">POD · 인쇄용 PDF</span>
+            </div>
+            <ul class="pub-spec-list">
+              <li class="pub-spec-row" id="pubRowTrim">
+                <span class="k">판형</span>
+                <span class="v" id="pubPaperTrim">–</span>
+                <span class="badge ok" id="pubPaperTrimBadge">✅ 준비됨</span>
+              </li>
+              <li class="pub-spec-row" id="pubRowBleed">
+                <span class="k">도련</span>
+                <span class="v" id="pubPaperBleed">–</span>
+                <span class="badge ok" id="pubPaperBleedBadge">✅ 준비됨</span>
+              </li>
+              <li class="pub-spec-row" id="pubRowSpine">
+                <span class="k">책등 폭</span>
+                <span class="v" id="pubPaperSpine">–</span>
+                <span class="badge ok" id="pubPaperSpineBadge">✅ 준비됨</span>
+              </li>
+              <li class="pub-spec-row" id="pubRowSpread">
+                <span class="k">펼침표지 규격</span>
+                <span class="v" id="pubPaperSpread">–</span>
+                <span class="badge ok" id="pubPaperSpreadBadge">✅ PNG</span>
+              </li>
+              <li class="pub-spec-row" id="pubRowPaperIsbn">
+                <span class="k">종이책 ISBN</span>
+                <span class="v" id="pubPaperIsbn">아직 없음</span>
+                <button type="button" class="badge pub-jump-badge warn" id="pubPaperIsbnBadge" data-jump="k_isbnP" title="4번 판권지·출간의 종이책 ISBN 입력칸으로 이동">⚠️ 확인 필요</button>
+              </li>
+            </ul>
+          </div>
+
+          <div class="pub-spec-col">
+            <div class="pub-spec-head">
+              <span class="pub-spec-ico" aria-hidden="true">📱</span>
+              <span class="pub-spec-name">전자책</span>
+              <span class="pub-spec-tag">EPUB 3</span>
+            </div>
+            <ul class="pub-spec-list">
+              <li class="pub-spec-row" id="pubRowReflow">
+                <span class="k">리플로우어블</span>
+                <span class="v">고정 도련·여백 없음 (독자가 글자 크기를 바꿔요)</span>
+                <span class="badge ok" id="pubEbookReflowBadge">✅ EPUB 3</span>
+              </li>
+              <li class="pub-spec-row" id="pubRowEbookCover">
+                <span class="k">앞표지 이미지</span>
+                <span class="v" id="pubEbookCover">–</span>
+                <button type="button" class="badge pub-jump-badge warn" id="pubEbookCoverBadge" data-jump="layout" title="3번 조판·표지로 이동">⚠️ 확인 필요</button>
+              </li>
+              <li class="pub-spec-row" id="pubRowEbookIsbn">
+                <span class="k">전자책 ISBN</span>
+                <span class="v" id="pubEbookIsbn">아직 없음</span>
+                <button type="button" class="badge pub-jump-badge warn" id="pubEbookIsbnBadge" data-jump="k_isbnE" title="4번 판권지·출간의 전자책 ISBN 입력칸으로 이동">⚠️ 확인 필요</button>
+              </li>
+              <li class="pub-spec-row" id="pubRowToc">
+                <span class="k">목차 · 장 수</span>
+                <span class="v" id="pubEbookToc">–</span>
+                <button type="button" class="badge pub-jump-badge warn" id="pubEbookTocBadge" data-jump="plan" title="1번 기획·초안으로 이동">⚠️ 확인 필요</button>
+              </li>
+            </ul>
+            <button type="button" class="pub-mini-link" data-jump="layout">3번 [앞표지 JPG 따로 받기]로 전자책 표지 저장 <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+
+        <div class="notice pub-spec-note">
+          <span class="ico" aria-hidden="true">💡</span>
+          <span>종이책은 도련·여백·책등이 있는 펼침표지+PDF가 필요하고, 전자책은 독자가 폰 글자 크기를 바꾸는 EPUB 3 + 앞표지 이미지가 기준이에요.</span>
+        </div>
+      </div>
+
+      <!-- ② 개인 작가로 바로 출간하는 법 -->
+      <div class="card pub-indie-card" id="pubIndieCard">
+        <div class="card-title">
+          <span class="t">💡 출판사 신고 없어도 괜찮아요! ‘개인 작가’로 바로 출간하는 법</span>
+          <span class="badge accent">개인 작가 OK</span>
+        </div>
+        <ul class="pub-indie-list">
+          <li>
+            <span class="pub-indie-name">부크크</span>
+            <span class="pub-indie-sub">bookk.co.kr · 종이책</span>
+            <p>일반 개인 회원 가입 → 도서 등록 시 <b>무료 ISBN</b> 선택 → 교보·예스24·알라딘 유통 가능 <span class="pub-indie-muted">(인세는 3.3% 원천징수 후 개인 계좌 입금)</span></p>
+          </li>
+          <li>
+            <span class="pub-indie-name">유페이퍼</span>
+            <span class="pub-indie-sub">upaper.net · 전자책</span>
+            <p>개인 작가 회원 가입 → 전자책 등록 시 <b>자체 무료 ISBN</b> 선택 <span class="pub-indie-muted">(사업자·출판사 신고 없이 가능)</span></p>
+          </li>
+          <li>
+            <span class="pub-indie-name">아마존 KDP</span>
+            <span class="pub-indie-sub">kdp.amazon.com · 해외</span>
+            <p>일반 계정 로그인 → <b>무료 KDP ISBN</b> 선택 + 해외 세금 정보(<code>W-8BEN</code>) 입력</p>
+          </li>
+        </ul>
+        <p class="pub-indie-foot">※ 본인 출판사 이름을 찍거나 <b>국립중앙도서관 납본 보상금</b>을 받으려면 추후 관할 구청에 출판사 신고를 하시면 됩니다.</p>
+      </div>
+
+      <!-- ③ 유통 채널별 직링크 & 등록 순서 -->
+      <div class="card pub-channel-card" id="pubChannelCard">
+        <div class="card-title">
+          <span class="t">어디에 유통할까요? 채널별 직링크 &amp; 등록 순서</span>
+          <span class="badge brand" id="pubChannelBadge">0 / 7 완료</span>
+        </div>
+
+        <div class="pub-channel-grid">
+          <!-- 부크크 -->
+          <div class="pub-channel" id="pubChBookk">
+            <div class="pub-ch-head">
+              <div class="pub-ch-title">
+                <span class="pub-ch-name">부크크</span>
+                <span class="pub-ch-tag">국내 종이책 POD</span>
+              </div>
+              <a class="btn xs primary pub-ch-link" href="https://www.bookk.co.kr/" target="_blank" rel="noopener noreferrer">부크크 열기 <span aria-hidden="true">↗</span></a>
+            </div>
+            <ol class="pub-steps">
+              <li>회원가입·도서 등록</li>
+              <li>내지 PDF &amp; 펼침표지 업로드</li>
+              <li>정가·외부유통 체크</li>
+              <li>심사 승인</li>
+            </ol>
+            <p class="pub-ch-note">부크크 자체 무료 ISBN 사용 가능 · 하루 1권/월 5권 등록 한도 참고</p>
+            <div class="pub-ch-checks">
+              <label class="pub-check"><input type="checkbox" data-pub-chk="bookk_prep"><span>부크크 준비</span></label>
+              <label class="pub-check"><input type="checkbox" data-pub-chk="bookk_submit"><span>부크크 제출</span></label>
+            </div>
+          </div>
+
+          <!-- 유페이퍼 -->
+          <div class="pub-channel" id="pubChUpaper">
+            <div class="pub-ch-head">
+              <div class="pub-ch-title">
+                <span class="pub-ch-name">유페이퍼</span>
+                <span class="pub-ch-tag">국내 전자책 유통</span>
+              </div>
+              <a class="btn xs primary pub-ch-link" href="https://upaper.kr/" target="_blank" rel="noopener noreferrer">유페이퍼 열기 <span aria-hidden="true">↗</span></a>
+            </div>
+            <ol class="pub-steps">
+              <li>작가/출판사 계정</li>
+              <li>전자책 등록</li>
+              <li>EPUB 3 &amp; 앞표지 이미지 업로드</li>
+              <li>교보·예스24·알라딘 제휴 유통 신청</li>
+            </ol>
+            <p class="pub-ch-note">전자책 표지는 3번의 [앞표지 JPG 따로 받기]로 만든 앞표지 이미지를 올리면 돼요.</p>
+            <div class="pub-ch-checks">
+              <label class="pub-check"><input type="checkbox" data-pub-chk="upaper_prep"><span>유페이퍼 준비</span></label>
+              <label class="pub-check"><input type="checkbox" data-pub-chk="upaper_submit"><span>유페이퍼 제출</span></label>
+            </div>
+          </div>
+
+          <!-- 아마존 KDP -->
+          <div class="pub-channel" id="pubChKdp">
+            <div class="pub-ch-head">
+              <div class="pub-ch-title">
+                <span class="pub-ch-name">아마존 KDP</span>
+                <span class="pub-ch-tag">해외 종이책 · Kindle</span>
+              </div>
+              <a class="btn xs primary pub-ch-link" href="https://kdp.amazon.com/" target="_blank" rel="noopener noreferrer">KDP 열기 <span aria-hidden="true">↗</span></a>
+            </div>
+            <ol class="pub-steps">
+              <li>계정 로그인</li>
+              <li>eBook(EPUB) / Paperback(PDF, 도련 3.2mm) 선택</li>
+              <li>영문/다국어 설명·가격 입력</li>
+              <li>Live 승인 후 A+ 콘텐츠 신청</li>
+            </ol>
+            <p class="pub-ch-note">종이책 Paperback은 도련 3.2mm · KDP 6×9 판형을 3번에서 고르면 표준값이 자동으로 맞춰져요.</p>
+            <div class="pub-ch-checks">
+              <label class="pub-check"><input type="checkbox" data-pub-chk="kdp_prep"><span>KDP 준비</span></label>
+              <label class="pub-check"><input type="checkbox" data-pub-chk="kdp_submit"><span>KDP 제출</span></label>
+            </div>
+          </div>
+
+          <!-- 국립중앙도서관 납본 -->
+          <div class="pub-channel" id="pubChNl">
+            <div class="pub-ch-head">
+              <div class="pub-ch-title">
+                <span class="pub-ch-name">국립중앙도서관 납본</span>
+                <span class="pub-ch-tag">법정 의무</span>
+              </div>
+              <a class="btn xs primary pub-ch-link" href="https://www.nl.go.kr/seoji/" target="_blank" rel="noopener noreferrer">납본 · ISBN 포털 열기 <span aria-hidden="true">↗</span></a>
+            </div>
+            <ol class="pub-steps">
+              <li>종이책 출간 30일 이내 2부 납본·보상금 청구</li>
+              <li>전자책은 납본 신청</li>
+            </ol>
+            <p class="pub-ch-note">ISBN 발급도 같은 국립중앙도서관 서지정보 사이트에서 신청할 수 있어요.</p>
+            <div class="pub-ch-checks">
+              <label class="pub-check"><input type="checkbox" data-pub-chk="nl_done"><span>납본 완료</span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice warn pub-manual-notice" id="pubManualNotice">
+          <span class="ico" aria-hidden="true">✋</span>
+          <span>※ 안내: 부크크 · 유페이퍼 · 아마존 KDP 사이트의 로그인 · 파일 업로드 · 최종 심사 제출 버튼은 각 사이트 보안상 사람이 직접 누르셔야 합니다.</span>
+        </div>
+        <div class="notice pub-channel-note">
+          <span class="ico" aria-hidden="true">🔗</span>
+          <span>각 유통 사이트는 보안상 외부 앱에서 파일 자동 제출은 지원하지 않아요. 여기서 파일과 등록 문구를 다 준비해 두고, 버튼으로 사이트를 열어 붙여 넣으시면 제일 빨라요!</span>
+        </div>
+      </div>
+
+      <!-- ④ 등록용 책 정보 원클릭 복사 -->
+      <div class="card pub-copy-card" id="pubCopyCard">
+        <div class="card-title">
+          <span class="t">등록용 책 정보 원클릭 복사</span>
+          <span class="badge accent">1~4번 입력 자동 반영</span>
+        </div>
+        <p class="hint" style="margin-bottom:10px;">
+          1~4번에서 입력한 제목·지은이·ISBN·뒷표지 소개글·목차를 그대로 모아 보여 줘요. 유통 사이트의 ‘책 소개’ · ‘목차’ 칸에 붙여 넣으세요.
+        </p>
+        <pre class="pub-meta-preview" id="pubMetaPreview" aria-live="polite"></pre>
+        <div class="btn-row">
+          <button type="button" class="btn primary sm" id="btnPubCopyAll">전체 등록 정보 복사</button>
+          <button type="button" class="btn sm" id="btnPubCopyDesc">책 소개글만 복사</button>
+          <button type="button" class="btn sm" id="btnPubCopyToc">목차만 복사</button>
+          <button type="button" class="btn sm" id="btnPubCopyIsbn">ISBN 복사</button>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <footer class="footer">
@@ -921,6 +1179,11 @@
       </nav>
     </div>
     <div class="footer-bottom">
+      <nav class="footer-legal" aria-label="약관 및 정책">
+        <button type="button" class="footer-legal-link" data-legal="terms" aria-haspopup="dialog">이용약관</button>
+        <button type="button" class="footer-legal-link" data-legal="privacy" aria-haspopup="dialog">개인정보처리방침</button>
+        <button type="button" class="footer-legal-link" data-legal="copyright" aria-haspopup="dialog">저작권 안내</button>
+      </nav>
       <p class="footer-copy">© MIA BOOKS (미아북스) · 대표 유서진 · 무단 복제·재배포 및 AI 학습 금지</p>
       <div class="footer-meta">
         <span class="footer-biz">사업자: 미아 AI 랩 · 사업자등록번호 107-38-86700</span>
@@ -1014,6 +1277,98 @@
 
     <div class="modal-foot">
       <button type="button" class="btn block" id="btnCloseAIModal2">닫기</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====================================================== -->
+<!-- 약관·정책 모달 (이용약관 · 개인정보처리방침 · 저작권 안내) -->
+<!-- ====================================================== -->
+<div class="modal-backdrop legal-backdrop" id="legalModalTerms" hidden>
+  <div class="modal legal-modal" role="dialog" aria-modal="true" aria-labelledby="legalTermsTitle">
+    <div class="modal-head">
+      <h2 id="legalTermsTitle">이용약관</h2>
+      <button type="button" class="icon-btn" data-legal-close aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body legal-body">
+      <p class="legal-lead">미아북스 AI 출판 스튜디오(이하 “서비스”)는 1인 출판을 돕는 브라우저 기반 BYOK 웹 도구입니다.</p>
+      <section class="legal-sec">
+        <h3>1. 서비스의 목적</h3>
+        <p>이 서비스는 책의 기획·초안 작성, AI 교정, 조판·표지 디자인, 판권지, ISBN·EPUB 3·PDF 제작과 종이책·전자책 규격 점검, 부크크·유페이퍼·아마존 KDP 등 유통 준비를 한 화면에서 도와줍니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>2. 이용자의 AI API 키와 사용 요금</h3>
+        <p>AI 기능은 이용자가 직접 발급한 Google(Gemini)·OpenAI·Anthropic API 키로 작동합니다. API 키의 발급·보관·관리 책임과 해당 사업자에게 발생하는 사용 요금은 이용자 본인에게 있습니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>3. AI 결과물과 출간 책임</h3>
+        <p>AI가 만든 초안과 교정 제안은 출간 전 참고 자료이며, 최종 원고는 이용자가 직접 교열·검수해야 합니다. 부크크·유페이퍼·아마존 KDP 등 유통 플랫폼의 로그인·파일 업로드·최종 심사 제출은 각 사이트 보안상 사람이 직접 눌러야 하며, 심사·승인, ISBN 발급, 납본 등 법적 의무는 이용자 본인의 책임으로 진행됩니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>4. 디지털 상품의 환불·취소</h3>
+        <p>크티(CTEE) 등 판매 플랫폼의 디지털 상품 이용약관 및 전자상거래법 기준을 따릅니다. 구매한 디지털 상품의 환불·취소는 해당 플랫폼의 환불 정책과 전자상거래법에 따라 처리됩니다.</p>
+      </section>
+      <p class="legal-updated">최종 업데이트: 2026년 12월 23일</p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn block" data-legal-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop legal-backdrop" id="legalModalPrivacy" hidden>
+  <div class="modal legal-modal" role="dialog" aria-modal="true" aria-labelledby="legalPrivacyTitle">
+    <div class="modal-head">
+      <h2 id="legalPrivacyTitle">개인정보처리방침</h2>
+      <button type="button" class="icon-btn" data-legal-close aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body legal-body">
+      <div class="legal-headline">🛡️ 서버로 개인정보나 원고를 전송·저장하지 않아요!</div>
+      <p class="legal-lead">이 서비스는 회원가입·로그인이 없으며, 이름·연락처·주소 같은 개인정보를 수집하지 않습니다.</p>
+      <section class="legal-sec">
+        <h3>1. 원고와 책 정보는 내 브라우저에만</h3>
+        <p>원고, 책 정보(제목·지은이 등), 표지 이미지, 바코드 이미지, 작업 설정과 AI API 키는 오직 이용자의 브라우저 저장소(localStorage)에만 저장되며, 미아북스·미아 AI 랩 서버로 전송되거나 저장되지 않습니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>2. 외부 AI 서비스 호출</h3>
+        <p>이용자가 [AI 목차 자동 생성]·[AI 교정] 같은 AI 기능을 실행할 때에만, 이용자의 브라우저에서 선택한 AI 사업자(Google Gemini, OpenAI 또는 Anthropic)로 직접 요청이 전송됩니다. 이때 전달되는 내용은 해당 사업자의 개인정보처리방침에 따라 처리됩니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>3. 저장 정보의 삭제</h3>
+        <p>브라우저 자동 저장은 [5번 내보내기 → 빈 책으로 새로 시작]으로 지울 수 있고, AI API 키는 [AI 연결 설정 → 키 삭제]로 지울 수 있습니다. 브라우저의 사이트 데이터 삭제로도 모두 지워집니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>4. 운영 정보</h3>
+        <p>상호: 미아북스 · 미아 AI 랩 / 대표: 유서진 / 사업자등록번호: 107-38-86700<br>문의: 구매 플랫폼(크티) 메시지 또는 미아북스 공식 홈페이지</p>
+      </section>
+      <p class="legal-updated">최종 업데이트: 2026년 12월 23일</p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn block" data-legal-close>닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop legal-backdrop" id="legalModalCopyright" hidden>
+  <div class="modal legal-modal" role="dialog" aria-modal="true" aria-labelledby="legalCopyrightTitle">
+    <div class="modal-head">
+      <h2 id="legalCopyrightTitle">저작권 안내</h2>
+      <button type="button" class="icon-btn" data-legal-close aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body legal-body">
+      <p class="legal-lead">본 프로그램의 디자인·코드·템플릿 저작권은 미아북스(MIA BOOKS)에 있습니다. 무단 복제·재배포·상업적 재판매·AI 학습을 금지합니다.</p>
+      <section class="legal-sec">
+        <h3>사용자의 책 콘텐츠</h3>
+        <p>사용자가 직접 작성·생성한 원고와 책의 저작권 및 출판 책임은 사용자 본인에게 있습니다.</p>
+      </section>
+      <section class="legal-sec">
+        <h3>적용 범위</h3>
+        <p>이 안내는 프로그램과 함께 제공되는 표지 템플릿·조판 스타일·이미지 자산에도 적용됩니다. 책 콘텐츠를 출판·유통할 때에는 각 유통 플랫폼의 약관과 저작권 기준을 함께 확인해 주세요.</p>
+      </section>
+      <p class="legal-updated">최종 업데이트: 2026년 12월 23일</p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn block" data-legal-close>닫기</button>
     </div>
   </div>
 </div>

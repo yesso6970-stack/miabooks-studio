@@ -210,12 +210,14 @@ button { font-family: inherit; }
   top: 0;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+  row-gap: 6px;
   padding: 12px 0 10px;
   margin: 0 -18px;
   padding-left: 18px;
   padding-right: 18px;
-  overflow-x: auto;
+  overflow: visible;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   background: rgba(252, 250, 245, .92);
@@ -2509,4 +2511,320 @@ select {
 @media (max-width: 620px) {
   /* 모바일 1열에서는 두 ISBN 입력칸 아래에 여유를 두고 링크·안내가 붙게 합니다. */
   .isbn-apply-bar { margin-top: 9px; }
+}
+
+/* =========================================================
+   실제 ISBN 바코드 업로드 · 앞표지 JPG (3번 조판·표지)
+   ========================================================= */
+.barcode-upload {
+  margin-top: 9px;
+  padding: 9px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.barcode-upload > .lbl { display: block; margin-bottom: 6px; }
+.barcode-upload-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.barcode-upload-row .file-input { flex: 1 1 190px; min-width: 0; padding: 6px 8px; font-size: 11.5px; }
+.barcode-upload-row .btn { flex: 0 0 auto; white-space: nowrap; }
+.barcode-upload .img-info { margin: 7px 0 0; }
+.barcode-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  word-break: keep-all;
+}
+.barcode.has-barcode-img {
+  width: 44%;
+  max-width: 44%;
+  padding: 4px;
+  background: #FFFFFF;
+}
+.barcode.has-barcode-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 58px;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+}
+@media (max-width: 640px) {
+  .barcode-upload-row .file-input { flex: 1 1 100%; }
+  .barcode-upload-row .btn { flex: 1 1 auto; }
+  .barcode.has-barcode-img { width: 46%; max-width: 46%; padding: 2px; }
+}
+
+/* =========================================================
+   6번 출간·유통 — 규격 점검표 · 유통 채널 · 등록 문구 복사
+   ========================================================= */
+.pub-spec-grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 780px) { .pub-spec-grid { grid-template-columns: 1fr 1fr; } }
+
+.pub-spec-col {
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.pub-spec-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 7px; margin-bottom: 9px; }
+.pub-spec-ico { font-size: 16px; line-height: 1; }
+.pub-spec-name { font-family: var(--serif); font-size: 15px; font-weight: 700; color: var(--brand-deep); }
+.pub-spec-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pub-spec-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.pub-spec-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #FFFFFF;
+}
+.pub-spec-row .k { flex: 0 0 auto; min-width: 74px; font-size: 12px; font-weight: 800; color: var(--ink-2); }
+.pub-spec-row .v { flex: 1 1 auto; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.pub-spec-row .badge { flex: 0 0 auto; }
+.pub-jump-badge { border: 0; cursor: pointer; font-family: inherit; }
+.pub-jump-badge:hover { filter: brightness(.95); text-decoration: underline; text-underline-offset: 2px; }
+.pub-jump-badge:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pub-mini-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  word-break: keep-all;
+}
+.pub-mini-link:hover { color: var(--brand-deep); text-decoration-style: solid; }
+.pub-spec-note { margin-top: 12px; }
+
+.pub-channel-grid { display: grid; gap: 12px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .pub-channel-grid { grid-template-columns: 1fr 1fr; } }
+.pub-channel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.pub-ch-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.pub-ch-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; }
+.pub-ch-name { font-family: var(--serif); font-size: 15px; font-weight: 700; color: var(--brand-deep); }
+.pub-ch-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pub-ch-link { flex: 0 0 auto; text-decoration: none; white-space: nowrap; }
+.pub-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 3px; }
+.pub-steps li { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); word-break: keep-all; }
+.pub-steps li::marker { font-weight: 800; color: var(--brand); }
+.pub-ch-note {
+  padding: 6px 9px;
+  border: 1px dashed var(--line-2);
+  border-radius: 9px;
+  background: #FFF8E8;
+  color: var(--gold-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.pub-ch-checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.pub-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.pub-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--brand); }
+.pub-check.done { background: var(--ok-soft); border-color: #BFDCCB; color: var(--ok); }
+.pub-manual-notice { margin-top: 12px; font-weight: 700; }
+.pub-channel-note { margin-top: 10px; }
+
+.pub-meta-preview {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   푸터 약관 링크 · 약관/정책 모달
+   ========================================================= */
+.footer-legal {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 0 0 2px;
+}
+.footer-legal-link {
+  position: relative;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.footer-legal-link + .footer-legal-link::before {
+  content: "·";
+  position: absolute;
+  left: -9px;
+  color: var(--ink-3);
+  text-decoration: none;
+  pointer-events: none;
+}
+.footer-legal-link:hover { color: var(--brand); text-decoration-style: solid; }
+.footer-legal-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 5px; }
+
+.legal-modal { max-width: 620px; }
+.legal-body { font-size: 13px; line-height: 1.72; color: var(--ink-2); }
+.legal-headline {
+  margin: 0 0 11px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--ok-soft);
+  color: #17563F;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.legal-lead { margin-bottom: 12px; font-size: 13.5px; font-weight: 700; color: var(--ink); word-break: keep-all; }
+.legal-sec { margin-bottom: 12px; }
+.legal-sec h3 { margin: 0 0 4px; font-size: 13px; font-weight: 800; color: var(--brand-deep); }
+.legal-sec p { margin: 0; word-break: keep-all; }
+.legal-updated { margin-top: 14px; font-size: 11.5px; color: var(--ink-3); }
+
+/* =========================================================
+   탭 6개 — 모바일 3열 컴팩트 그리드 (가로 넘침 0)
+   ========================================================= */
+@media (max-width: 640px) {
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .tab {
+    height: auto;
+    min-height: 46px;
+    padding: 5px 4px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .tab .num { min-width: 20px; height: 18px; font-size: 10px; border-radius: 6px; }
+  .pub-spec-row .k { min-width: 68px; }
+}
+
+/* =========================================================
+   6번 출간·유통 — 💡 개인 작가로 바로 출간하는 법
+   ========================================================= */
+.pub-indie-card {
+  background: linear-gradient(180deg, #FFFDF8 0%, #FFFFFF 70%);
+  border-color: var(--line-2);
+}
+.pub-indie-card .card-title .t { line-height: 1.4; word-break: keep-all; }
+.pub-indie-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pub-indie-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.pub-indie-name { font-family: var(--serif); font-size: 13.5px; font-weight: 700; color: var(--brand-deep); white-space: nowrap; }
+.pub-indie-sub {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pub-indie-list p { flex: 1 1 100%; min-width: 0; margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); word-break: keep-all; overflow-wrap: anywhere; }
+.pub-indie-list code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: #FFFFFF; color: var(--brand-deep); font-family: var(--mono); font-size: 11.5px; }
+.pub-indie-muted { color: var(--ink-3); }
+.pub-indie-foot {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: var(--warn-soft);
+  color: #6D5010;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+  word-break: keep-all;
 }
