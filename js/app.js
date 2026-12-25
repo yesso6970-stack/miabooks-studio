@@ -1087,6 +1087,13 @@
     var mark = new Array(n);
     var i;
     for (i = 0; i < n; i++) mark[i] = false;
+    // 원고에 명시적 장 제목(`# …`, `제N장`, `Chapter N`)이 하나라도 있으면
+    // `N. …` 줄은 하위 절(`N.1 …`)이 뒤따르지 않는 한 일반 본문(번호 목록)으로 봅니다.
+    var hasExplicit = false;
+    for (i = 0; i < n; i++) {
+      var tt = String(lines[i] == null ? '' : lines[i]).trim();
+      if (tt && (/^#\s+\S/.test(tt) || RE_CH_WORD.test(tt) || RE_CH_EN.test(tt))) { hasExplicit = true; break; }
+    }
     for (i = 0; i < n; i++) {
       var t = String(lines[i] == null ? '' : lines[i]).trim();
       if (!t) continue;
@@ -1094,6 +1101,14 @@
       var m = RE_NUM_ITEM.exec(t);
       if (!m) continue;
       var no = m[1];
+      // 명시적 장 제목이 있는 원고에서는 `N. …` 줄이 `N.1 …` 절을 거느릴 때만 장 제목입니다.
+      // ("1. 첫 번째 포인트 / 설명이 붙어 있습니다" 같은 번호 목록을 장으로 오인하지 않게 합니다.)
+      if (hasExplicit) {
+        var je = i + 1;
+        while (je < n && !String(lines[je] == null ? '' : lines[je]).trim()) je++;
+        if (je < n && new RegExp('^' + no + '\\.\\d+\\.?\\s*\\S').test(String(lines[je]).trim())) mark[i] = true;
+        continue;
+      }
       // (0) 바로 위(빈 줄 제외 직전 비공백 줄)가 (N-1). 번호 목록 항목이면 이 줄도 목록의 연속입니다.
       //     "1. 사과 / 2. 배 / (빈 줄) / 오늘은 기분이 좋다." 에서 '2. 배'가 장 제목으로 잘못 잡히지 않게 합니다.
       var k = i - 1;
@@ -2609,13 +2624,24 @@
       }
     }
 
-    // 3) 문맥으로 못 찾았다면 → 저장해 둔 spans 위치가 아직 정확한지(그 자리에 바뀐 글자가 그대로 있는지) 재확인
+    // 3) 문맥 검색으로 찾지 못했다면 → 저장해 둔 자리 그대로에 '바뀐 글자(afterWord) + 앞뒤 문맥'이
+    //    모두 온전히 남아 있고, 그 문맥이 원고에서 유일할 때만 그 자리를 되돌립니다.
+    //    문맥이 하나라도 어긋나면(예: 교정한 문장을 지운 뒤 같은 위치에 다른 '금세 웃었다.'가 온 경우)
+    //    절대 수정하지 않고 false를 돌려 원고를 그대로 둡니다.
     if (newText == null && Array.isArray(ap.spans) && ap.spans.length) {
       var spans = ap.spans.slice().sort(function (a, b) { return b.start - a.start; });
       var allMatch = spans.every(function (sp) {
-        return sp.start >= 0 && sp.end <= ms.length && ms.substr(sp.start, sp.end - sp.start) === from;
+        var pf = typeof sp.prefix === 'string' ? sp.prefix : '';
+        var sf = typeof sp.suffix === 'string' ? sp.suffix : '';
+        if (!pf && !sf) return false; // 문맥이 없으면 확인할 수 없으므로 수정하지 않음
+        if (sp.start < pf.length || sp.end > ms.length || sp.end + sf.length > ms.length) return false;
+        if (ms.substr(sp.start, sp.end - sp.start) !== from) return false;
+        if (pf && ms.substr(sp.start - pf.length, pf.length) !== pf) return false;
+        if (sf && ms.substr(sp.end, sf.length) !== sf) return false;
+        var occ = findContextStarts(ms, pf + from + sf, pf.length);
+        return occ.length === 1 && occ[0] === sp.start;
       });
-      if (allMatch) {
+      if (allMatch && spans.length) {
         var t2 = ms;
         spans.forEach(function (sp) { t2 = t2.slice(0, sp.start) + to + t2.slice(sp.end); });
         newText = t2;
@@ -2623,17 +2649,8 @@
       }
     }
 
-    // 4) 위치 기록조차 없는 아주 예전 저장본은 한 곳만 되돌립니다.
-    if (newText == null && typeof ap.idx === 'number') {
-      var at = ap.idx;
-      if (ms.substr(at, from.length) !== from) at = findOccurrenceNear(ms, from, at);
-      if (at >= 0) {
-        newText = ms.slice(0, at) + to + ms.slice(at + from.length);
-        undoSpans = [{ start: at, end: at + from.length }];
-      }
-    }
-
-    // 5) 전후 문맥도, 위치도 맞지 않아 어디를 되돌려야 할지 모호하면 → 안전하게 원복 불가(false)
+    // 4) 전후 문맥도, 위치도 맞지 않아 어디를 되돌려야 할지 모호하면 → 안전하게 원복 불가(false)
+    //    (위치만 같다는 이유로 원고의 다른 정상 단어를 바꾸지 않습니다.)
     if (newText == null) return false;
 
     if (!undoSpans.length) {
@@ -2690,7 +2707,7 @@
         save();
         toast('되돌렸어요');
       } else {
-        toast('원고가 많이 바뀌어 되돌릴 수 없어요', true);
+        toast('교정한 문장이 수정·삭제되어 되돌릴 수 없어요', true);
       }
     }
   }
@@ -3856,6 +3873,13 @@
     return m[1] + '년 ' + parseInt(m[2], 10) + '월 ' + parseInt(m[3], 10) + '일';
   }
 
+  /** 판권지에 찍을 ISBN 문구 — 비어 있으면 emptyText, 형식이 틀리면 '(미확인/오류)', 유효하면 입력값 그대로 */
+  function colophonIsbn(value, emptyText) {
+    var raw = String(value == null ? '' : value).trim();
+    if (!raw) return emptyText;
+    return isValidIsbn13(raw) ? raw : '(미확인/오류)';
+  }
+
   function buildColophon() {
     var p = state.plan;
     var c = readColophon();
@@ -3872,8 +3896,8 @@
       '발행일 | ' + formatDateKR(c.date),
       '판형 | ' + n.pr.label + ' · ' + n.l.pages + '쪽',
       '정가 | ' + (c.price || '정가 미정'),
-      'ISBN(종이책) | ' + (c.isbnP || '발급 예정'),
-      c.isbnE ? 'ISBN(전자책) | ' + c.isbnE : '',
+      '종이책 ISBN: ' + colophonIsbn(c.isbnP, '발급 예정'),
+      c.isbnE ? '전자책 ISBN: ' + colophonIsbn(c.isbnE, '') : '',
       c.email ? '문의 | ' + c.email : '',
       '',
       '© ' + year + ' ' + author + '. All rights reserved.',
@@ -4393,6 +4417,10 @@
     var year = (c.date || '').slice(0, 4) || String(new Date().getFullYear());
     var rights = '© ' + year + ' ' + (p.author || '지은이') + '. All rights reserved. ' +
       '이 책의 전부 또는 일부를 무단으로 복제·배포하거나 상업적으로 이용, AI 학습에 사용할 수 없습니다.';
+    // EPUB 3 dc:identifier에는 검증을 통과한 전자책 ISBN만 넣습니다. 잘못된 값이면 urn:uuid:로 대체합니다.
+    var isbnE = String(c.isbnE || '').trim();
+    var isbnEOk = isValidIsbn13(isbnE);
+    var isbnEWarn = !!isbnE && !isbnEOk;
     loadCoverImageEl(state.layout.coverImage, function (img) {
       var coverSrc = coverDataUrl('front', img, 'image/jpeg', 0.9);
       var res = window.MiaEpub.build({
@@ -4403,7 +4431,7 @@
         genre: p.genre,
         description: state.layout.backText || '',
         date: c.date,
-        isbn: c.isbnE || '',
+        isbn: isbnEOk ? isbnE : '',
         language: p.lang || 'ko',
         rights: rights,
         colophonText: buildColophon(),
@@ -4412,7 +4440,8 @@
       });
       download(safeFileName('.epub'), res.blob, 'application/epub+zip');
       updateExportStats();
-      toast('EPUB 3 전자책을 내려받았어요 (장 ' + res.chapters + '개 · 파일 ' + res.files.length + '개' + (res.hasCover ? ' · 표지 포함' : '') + ')');
+      var warnMsg = isbnEWarn ? ' · 전자책 ISBN 형식이 올바르지 않아 고유 식별자(UUID)로 대신 기록했어요' : '';
+      toast('EPUB 3 전자책을 내려받았어요 (장 ' + res.chapters + '개 · 파일 ' + res.files.length + '개' + (res.hasCover ? ' · 표지 포함' : '') + ')' + warnMsg, isbnEWarn);
     });
   }
 

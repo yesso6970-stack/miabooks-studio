@@ -204,6 +204,13 @@
     var mark = new Array(n);
     var i;
     for (i = 0; i < n; i++) mark[i] = false;
+    // 원고에 명시적 장 제목(`# …`, `제N장`, `Chapter N`)이 하나라도 있으면
+    // `N. …` 줄은 하위 절(`N.1 …`)이 뒤따르지 않는 한 일반 본문(번호 목록)으로 봅니다.
+    var hasExplicit = false;
+    for (i = 0; i < n; i++) {
+      var tt = String(lines[i] == null ? '' : lines[i]).trim();
+      if (tt && (/^#\s+\S/.test(tt) || RE_CH_WORD.test(tt) || RE_CH_EN.test(tt))) { hasExplicit = true; break; }
+    }
     for (i = 0; i < n; i++) {
       var t = String(lines[i] == null ? '' : lines[i]).trim();
       if (!t) continue;
@@ -211,6 +218,14 @@
       var m = RE_NUM_ITEM.exec(t);
       if (!m) continue;
       var no = m[1];
+      // 명시적 장 제목이 있는 원고에서는 `N. …` 줄이 `N.1 …` 절을 거느릴 때만 장 제목입니다.
+      // ("1. 첫 번째 포인트 / 설명이 붙어 있습니다" 같은 번호 목록을 장으로 오인하지 않게 합니다.)
+      if (hasExplicit) {
+        var je = i + 1;
+        while (je < n && !String(lines[je] == null ? '' : lines[je]).trim()) je++;
+        if (je < n && new RegExp('^' + no + '\\.\\d+\\.?\\s*\\S').test(String(lines[je]).trim())) mark[i] = true;
+        continue;
+      }
       // (0) 바로 위(빈 줄 제외 직전 비공백 줄)가 (N-1). 번호 목록 항목이면 이 줄도 목록의 연속입니다.
       //     "1. 사과 / 2. 배 / (빈 줄) / 오늘은 기분이 좋다." 에서 '2. 배'가 장 제목으로 잘못 잡히지 않게 합니다.
       var k = i - 1;
@@ -332,8 +347,42 @@
     ].filter(Boolean).join('\n');
   }
 
+  /* ------------------------------------------------------------ ISBN 검증 / 판권지 정리 */
+
+  function isbnDigits(v) { return String(v == null ? '' : v).replace(/[\s\-–—]/g, '').toUpperCase(); }
+
+  function isValidIsbn13(v) {
+    var s = isbnDigits(v);
+    if (!/^(978|979)\d{10}$/.test(s)) return false;
+    var sum = 0;
+    for (var i = 0; i < 13; i++) sum += (i % 2 === 0 ? 1 : 3) * (s.charCodeAt(i) - 48);
+    return sum % 10 === 0;
+  }
+
+  function colophonIsbn(value, emptyText) {
+    var raw = String(value == null ? '' : value).trim();
+    if (!raw) return emptyText;
+    return isValidIsbn13(raw) ? raw : '(미확인/오류)';
+  }
+
+  /**
+   * 판권지의 ISBN 줄을 `종이책 ISBN:` / `전자책 ISBN:`으로 판본별 구분해 정리합니다.
+   * (예전 형식 `ISBN(종이책) | …`도 함께 바꾸고, 형식이 틀린 값은 `(미확인/오류)`로 표기합니다.)
+   */
+  function normalizeColophonIsbns(text) {
+    return String(text || '').split(/\r?\n/).map(function (line) {
+      var t = line.trim();
+      if (!t) return '';
+      var m = /^(?:ISBN\s*\(\s*종이책\s*\)|종이책\s*ISBN)\s*[|:]\s*(.*)$/.exec(t);
+      if (m) return '종이책 ISBN: ' + colophonIsbn(m[1], '발급 예정');
+      m = /^(?:ISBN\s*\(\s*전자책\s*\)|전자책\s*ISBN)\s*[|:]\s*(.*)$/.exec(t);
+      if (m) return m[1].trim() ? '전자책 ISBN: ' + colophonIsbn(m[1], '') : '';
+      return line;
+    }).filter(function (l) { return l && l.trim(); }).join('\n');
+  }
+
   function copyrightXhtml(b) {
-    var lines = String(b.colophonText || '').split(/\r?\n/).filter(function (l) { return l.trim(); });
+    var lines = normalizeColophonIsbns(b.colophonText).split(/\r?\n/).filter(function (l) { return l.trim(); });
     var ps = lines.map(function (l) {
       if (/^©/.test(l.trim())) return '      <p class="cp rights">' + xmlEsc(l.trim()) + '</p>';
       return '      <p class="cp">' + xmlEsc(l.trim()) + '</p>';
@@ -540,6 +589,8 @@
   function build(opts) {
     opts = opts || {};
     var now = new Date();
+    var rawIsbn = String(opts.isbn || '').trim();
+    var isbnValid = isValidIsbn13(rawIsbn);
     var b = {
       title: String(opts.title || '제목 미정').trim() || '제목 미정',
       sub: String(opts.sub || '').trim(),
@@ -548,7 +599,9 @@
       genre: String(opts.genre || '').trim(),
       description: String(opts.description || '').trim(),
       date: /^\d{4}-\d{2}-\d{2}$/.test(opts.date || '') ? opts.date : isoDate(now),
-      isbn: String(opts.isbn || '').replace(/[^0-9Xx\-]/g, '').trim(),
+      // 검증(ISBN-13 체크디지트)을 통과한 전자책 ISBN만 dc:identifier에 씁니다.
+      // 잘못된 값(000·abc 등)은 빈 값으로 두어 content.opf/ncx가 urn:uuid:…로 대체하게 합니다.
+      isbn: isbnValid ? rawIsbn.replace(/[^0-9Xx\-]/g, '').trim() : '',
       lang: (function (v) {
         var s = String(v || '').trim();
         return /^[a-zA-Z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(s) ? s : 'ko';
@@ -616,6 +669,7 @@
       uid: uid,
       chapters: chapters.length,
       hasCover: !!coverImage,
+      isbnFallback: !!rawIsbn && !isbnValid,
       files: files.map(function (f) { return f.name; })
     };
   }
@@ -625,6 +679,7 @@
     crc32: crc32,
     zipStore: zipStore,
     parseChapters: parseChapters,
-    markChapterHeadLines: markChapterHeadLines
+    markChapterHeadLines: markChapterHeadLines,
+    isValidIsbn13: isValidIsbn13
   };
 })(window);
