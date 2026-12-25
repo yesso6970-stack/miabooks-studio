@@ -317,7 +317,7 @@
     });
     try { sessionStorage.setItem(TAB_KEY, name); } catch (e) {}
     if (name === 'layout') { renderCover(); }
-    if (name === 'export') { updateExportStats(); }
+    if (name === 'export') { updateExportStats(); renderPdfMakerWarnings(); if (byId('pdfCalcResult') && !byId('pdfCalcResult').hidden) renderPdfPreviewInfo(); }
     if (name === 'publish') { renderPublish(); }
     if (name === 'edit') { updateQuickTargetLabel(); }
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3272,20 +3272,22 @@
     ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
   }
 
-  function coverMetrics(mode) {
+  function coverMetrics(mode, targetMM) {
     var n = layoutNumbers();
     var pr = n.pr, l = n.l, bleed = l.bleed;
     var W, H;
     // 인쇄·전자책용 표지는 모두 mm를 300dpi 픽셀로 환산합니다: px = round(mm × 300 / 25.4)
-    if (mode === 'spread') { W = mmToPrintPx(n.totalW); H = mmToPrintPx(n.totalH); }
+    // targetMM을 주면(예: PDF 전자책 완성기) 판형 대신 그 크기(mm)에 맞춰 그립니다.
+    if (targetMM && num(targetMM.w, 0) > 0 && num(targetMM.h, 0) > 0) { W = mmToPrintPx(num(targetMM.w, pr.w)); H = mmToPrintPx(num(targetMM.h, pr.h)); }
+    else if (mode === 'spread') { W = mmToPrintPx(n.totalW); H = mmToPrintPx(n.totalH); }
     else if (mode === 'fronttrim') { W = mmToPrintPx(pr.w); H = mmToPrintPx(pr.h); }
     else { W = mmToPrintPx(pr.w + bleed * 2); H = mmToPrintPx(pr.h + bleed * 2); }
     return { W: W, H: H, pr: pr, l: l, bleed: bleed, spineMm: n.spine, totalW: n.totalW, totalH: n.totalH };
   }
 
-  function buildCoverCanvas(mode, img, barcodeImg) {
+  function buildCoverCanvas(mode, img, barcodeImg, targetMM) {
     mode = (mode === 'front' || mode === 'fronttrim') ? mode : 'spread';
-    var m = coverMetrics(mode);
+    var m = coverMetrics(mode, targetMM);
     var W = m.W, H = m.H, l = m.l, pr = m.pr, bleed = m.bleed;
     var cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -4020,6 +4022,7 @@
     renderIsbnFieldMsg('k_isbnE', byId('k_isbnEMsg'));
     var sameWarn = byId('k_isbnSameWarn');
     if (sameWarn) sameWarn.hidden = !sameIsbnPair(byId('k_isbnP') ? byId('k_isbnP').value : '', byId('k_isbnE') ? byId('k_isbnE').value : '');
+    renderPdfMakerWarnings();
   }
 
   /** 3번 바코드 위치 옆 안내 → 4번 판권지·출간의 ISBN 칸으로 이동해 바로 입력하게 합니다. */
@@ -4487,6 +4490,412 @@
       bodyHtml || '<p style="color:#888;">아직 원고가 없습니다.</p>',
       '</body></html>'
     ].join('\n');
+  }
+
+  /* ------------------------------------------------------------- 5번 · PDF 전자책 완성기 */
+
+  var pdfState = { bytes: null, name: '', info: null };
+  var pdfBusy = false;
+
+  function readPdfOptions() {
+    // 1번 옵션은 「기존 첫 페이지(표지) 빼고 + 스튜디오 앞표지 붙이기」를 한 번에 합니다.
+    var replaceCover = !!(byId('pdfOptCover') && byId('pdfOptCover').checked);
+    return {
+      addCover: replaceCover,
+      removeFirst: replaceCover,
+      removeLast: !!(byId('pdfOptLast') && byId('pdfOptLast').checked),
+      addColophon: !!(byId('pdfOptColophon') && byId('pdfOptColophon').checked)
+    };
+  }
+
+  /** 예상 쪽수 계산: 원본 N쪽 − 마지막 1쪽 + 전자책 판권지 1쪽 = 총 N쪽 (미리보기 무료) */
+  function computePdfPlan() {
+    if (!pdfState.bytes || !pdfState.info) return null;
+    var o = readPdfOptions();
+    var base = pdfState.info.pageCount;
+    var bodyCount = base - (o.removeFirst ? 1 : 0) - (o.removeLast ? 1 : 0);
+    var parts = ['원본 ' + base + '쪽'];
+    var total = base;
+    if (o.removeFirst) { parts.push('− 기존 첫 페이지(표지) 1쪽'); total -= 1; }
+    if (o.removeLast) { parts.push('− 기존 마지막 1쪽'); total -= 1; }
+    if (o.addCover) { parts.push('+ 스튜디오 앞표지 1쪽'); total += 1; }
+    if (o.addColophon) { parts.push('+ 전자책 판권지 1쪽'); total += 1; }
+    return {
+      options: o,
+      base: base,
+      bodyCount: bodyCount,
+      total: total,
+      formula: parts.join(' ') + ' = 총 ' + total + '쪽',
+      valid: bodyCount >= 1 && total >= 1
+    };
+  }
+
+  /** 전자책 판권지 1쪽에 들어갈 값 — 4번 탭의 제목·지은이·출판사·발행일·전자책 ISBN·연관 종이책 ISBN·전자책 정가·저작권 안내만 사용 (개인정보 제외) */
+  function buildEbookColophonData() {
+    var p = state.plan;
+    var c = readColophon();
+    var year = (c.date || '').slice(0, 4) || String(new Date().getFullYear());
+    var isbnE = String(c.isbnE || '').trim();
+    var isbnP = String(c.isbnP || '').trim();
+    return {
+      title: String(p.title || '').trim() || '제목 미정',
+      sub: String(p.sub || '').trim(),
+      author: String(p.author || '').trim() || '지은이',
+      publisher: String(p.publisher || '').trim() || '미아북스',
+      dateText: formatDateKR(c.date),
+      price: String(c.price || '').trim() || '정가 미정',
+      isbnE: isbnE ? colophonIsbn(isbnE, '') : '',
+      isbnP: isbnP ? colophonIsbn(isbnP, '') : '',
+      year: year
+    };
+  }
+
+  /** 전자책 판권지 1쪽을 HTML5 Canvas에 그림 (한글 깨짐 없이 300dpi JPEG로 PDF에 넣습니다) */
+  function buildEbookColophonCanvas(mmW, mmH, d) {
+    var W = Math.max(1, Math.round(num(mmW, 210) / 25.4 * PRINT_DPI));
+    var H = Math.max(1, Math.round(num(mmH, 297) / 25.4 * PRINT_DPI));
+    var cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    var ctx = cv.getContext('2d');
+    var ptW = num(mmW, 210) / 25.4 * 72;
+    var ptH = num(mmH, 297) / 25.4 * 72;
+    var u = W / ptW;                       // 1pt당 픽셀 수 (300dpi → 4.1667)
+    function P(pt) { return pt * u; }
+    var ink = '#241822', ink2 = '#4A3B52', ink3 = '#7A6A82';
+    var plum = '#500724', gold = '#B08D2A', paper = '#FFFDF8';
+
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, W, H);
+
+    // 종이 가장자리 얇은 테두리
+    var frame = P(Math.max(16, Math.min(ptW, ptH) * 0.045));
+    ctx.strokeStyle = 'rgba(80, 7, 36, 0.16)';
+    ctx.lineWidth = Math.max(1, P(0.6));
+    ctx.strokeRect(frame, frame, W - frame * 2, H - frame * 2);
+
+    var mx = P(ptW * 0.13);
+    var innerW = W - mx * 2;
+    var topY = P(ptH * 0.115);
+
+    // 머리말
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = plum;
+    ctx.font = '700 ' + P(8.5).toFixed(1) + 'px ' + FONT_SANS;
+    ctx.fillText('전자책 판권지', mx, topY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = ink3;
+    ctx.fillText(d.publisher, W - mx, topY);
+
+    var ruleY = topY + P(19);
+    ctx.fillStyle = 'rgba(80, 7, 36, 0.22)';
+    ctx.fillRect(mx, ruleY, innerW, Math.max(1, P(0.8)));
+    ctx.fillStyle = gold;
+    ctx.fillRect(mx, ruleY, P(42), Math.max(2, P(2.2)));
+
+    // 책 제목
+    var y = ruleY + P(ptH * 0.055);
+    var titleSize = d.title.length > 26 ? 18 : (d.title.length > 15 ? 21 : 24);
+    ctx.font = '700 ' + P(titleSize).toFixed(1) + 'px ' + FONT_SERIF;
+    ctx.fillStyle = ink;
+    ctx.textAlign = 'left';
+    var titleMaxLines = ptH < 650 ? 2 : 3;
+    var titleLines = wrapCanvasText(ctx, d.title, innerW, titleMaxLines);
+    var tLH = P(titleSize * 1.38);
+    titleLines.forEach(function (line, i) { ctx.fillText(line, mx, y + i * tLH); });
+    y += titleLines.length * tLH;
+    if (d.sub) {
+      y += P(7);
+      ctx.font = '400 ' + P(11).toFixed(1) + 'px ' + FONT_SERIF;
+      ctx.fillStyle = ink2;
+      var subLines = wrapCanvasText(ctx, d.sub, innerW, 2);
+      var sLH = P(11 * 1.5);
+      subLines.forEach(function (line, i) { ctx.fillText(line, mx, y + i * sLH); });
+      y += subLines.length * sLH;
+    }
+
+    // 도서 정보 표
+    var rows = [
+      { k: '지은이', v: d.author },
+      { k: '펴낸곳', v: d.publisher },
+      { k: '발행일', v: d.dateText },
+      { k: '전자책 정가', v: d.price }
+    ];
+    if (d.isbnE) rows.push({ k: '전자책 ISBN', v: d.isbnE });
+    if (d.isbnP) rows.push({ k: '연관 종이책 ISBN', v: d.isbnP });
+
+    var infoTop = Math.max(y + P(ptH * 0.065), H * 0.42);
+    var rowH = P(25);
+    var labelW = P(104);
+    var vmax = innerW - labelW;
+    rows.forEach(function (r, i) {
+      var ry = infoTop + i * rowH;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 ' + P(8.5).toFixed(1) + 'px ' + FONT_SANS;
+      ctx.fillStyle = ink3;
+      ctx.fillText(r.k, mx, ry + rowH / 2);
+      var isIsbn = r.k.indexOf('ISBN') >= 0;
+      ctx.font = (isIsbn ? '600 ' : '500 ') + P(isIsbn ? 10 : 10.5).toFixed(1) + 'px ' + (isIsbn ? FONT_SANS : FONT_SERIF);
+      ctx.fillStyle = ink;
+      var vl = wrapCanvasText(ctx, r.v, vmax, 1);
+      ctx.fillText((vl && vl[0]) || '', mx + labelW, ry + rowH / 2);
+      if (i < rows.length - 1) {
+        ctx.fillStyle = 'rgba(80, 7, 36, 0.10)';
+        ctx.fillRect(mx, ry + rowH, innerW, Math.max(1, P(0.5)));
+      }
+    });
+
+    // 꼬리말 — 브랜드 + 저작권 안내
+    var bottomY = H - P(ptH * 0.115);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = gold;
+    if ('letterSpacing' in ctx) { try { ctx.letterSpacing = P(2.5).toFixed(1) + 'px'; } catch (e) {} }
+    ctx.font = '700 ' + P(7.5).toFixed(1) + 'px ' + FONT_SANS;
+    ctx.fillText('MIA BOOKS', W / 2, bottomY - P(10));
+    if ('letterSpacing' in ctx) { try { ctx.letterSpacing = '0px'; } catch (e) {} }
+
+    var rightsSize = 8.5;
+    var rLH = P(rightsSize * 1.6);
+    ctx.font = '400 ' + P(rightsSize).toFixed(1) + 'px ' + FONT_SANS;
+    ctx.fillStyle = ink2;
+    ctx.textAlign = 'center';
+    var rights2 = '이 책의 전부 또는 일부를 무단으로 복제·배포하거나 상업적으로 이용, AI 학습에 사용할 수 없습니다.';
+    var rights2Lines = wrapCanvasText(ctx, rights2, innerW, 2);
+    var r2Top = bottomY - P(24) - rights2Lines.length * rLH;
+    var r1Top = r2Top - P(5) - rLH;
+    ctx.fillStyle = 'rgba(80, 7, 36, 0.14)';
+    ctx.fillRect(mx, r1Top - P(12), innerW, Math.max(1, P(0.6)));
+    ctx.fillStyle = ink;
+    ctx.font = '600 ' + P(9).toFixed(1) + 'px ' + FONT_SANS;
+    ctx.fillText('© ' + d.year + ' ' + d.author + '. All rights reserved.', W / 2, r1Top);
+    ctx.fillStyle = ink2;
+    ctx.font = '400 ' + P(rightsSize).toFixed(1) + 'px ' + FONT_SANS;
+    rights2Lines.forEach(function (line, i) { ctx.fillText(line, W / 2, r2Top + i * rLH); });
+
+    return cv;
+  }
+
+  function canvasToJpegBytes(cv, quality) {
+    return new Promise(function (resolve, reject) {
+      function fromDataUrl() {
+        try { resolve(dataUrlBytes(cv.toDataURL('image/jpeg', quality || 0.92))); }
+        catch (e) { reject(e); }
+      }
+      function finish(blob) {
+        if (!blob) { fromDataUrl(); return; }
+        if (blob.arrayBuffer) {
+          blob.arrayBuffer().then(function (buf) { resolve(new Uint8Array(buf)); }, fromDataUrl);
+        } else fromDataUrl();
+      }
+      try {
+        if (cv.toBlob) cv.toBlob(finish, 'image/jpeg', quality || 0.92);
+        else fromDataUrl();
+      } catch (e) { fromDataUrl(); }
+    });
+  }
+
+  function readFileBytes(file) {
+    if (file.arrayBuffer) return file.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(new Uint8Array(r.result)); };
+      r.onerror = function () { reject(new Error('파일을 읽지 못했어요.')); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+
+  /** 내려받을 파일 이름: 원본 PDF 파일명_전자책_완성.pdf */
+  function pdfOutputName() {
+    var base = String(pdfState.name || '전자책').replace(/\.pdf$/i, '')
+      .replace(/[\\/:*?"<>|\n\r\t]/g, '_').replace(/\s+/g, ' ').trim();
+    if (!base) base = '전자책';
+    if (base.length > 60) base = base.slice(0, 60);
+    return base + '_전자책_완성.pdf';
+  }
+
+  function renderPdfSourceInfo() {
+    var box = byId('pdfSourceInfo');
+    if (!box) return;
+    var info = pdfState.info;
+    var clr = byId('btnPdfClear');
+    if (!info) {
+      box.hidden = true;
+      if (clr) clr.hidden = true;
+      return;
+    }
+    byId('pdfFileName').textContent = pdfState.name || '-';
+    byId('pdfPageCount').textContent = info.pageCount + '쪽';
+    byId('pdfPageSize').textContent = info.sizeLabel;
+    box.hidden = false;
+    if (clr) clr.hidden = false;
+  }
+
+  /** 잘못된 ISBN·종이/전자 동일 ISBN 경고 (4번 판권지 경고와 같은 문구) */
+  function renderPdfMakerWarnings() {
+    var box = byId('pdfIsbnWarn');
+    var txt = byId('pdfIsbnWarnText');
+    if (!box || !txt) return;
+    var p = (byId('k_isbnP') ? byId('k_isbnP').value : '').trim();
+    var e = (byId('k_isbnE') ? byId('k_isbnE').value : '').trim();
+    var msgs = [];
+    if (e && !isValidIsbn13(e)) msgs.push('전자책 ISBN이 올바른 ISBN-13(13자리·검증번호)이 아니에요. 잘못된 값은 전자책 판권지에 넣지 않고 「(미확인/오류)」로 표시해요.');
+    if (p && !isValidIsbn13(p)) msgs.push('종이책 ISBN이 올바른 ISBN-13이 아니에요. 잘못된 값은 전자책 판권지에 「(미확인/오류)」로 표시해요.');
+    if (sameIsbnPair(p, e)) msgs.push('종이책과 전자책은 서로 다른 ISBN을 써야 해요.');
+    if (!msgs.length) { box.hidden = true; txt.innerHTML = ''; return; }
+    txt.innerHTML = msgs.map(esc).join('<br>');
+    box.hidden = false;
+  }
+
+  /** [📄 완성 PDF 미리보기 정보 확인] — 누구나 무료 (이용권 코드 없이 동작) */
+  function renderPdfPreviewInfo(builtInfo) {
+    var box = byId('pdfCalcResult');
+    if (!box) return;
+    var plan = computePdfPlan();
+    if (!plan) { box.hidden = true; box.innerHTML = ''; return; }
+    var info = pdfState.info;
+    if (!plan.valid) {
+      box.innerHTML = '<div class="pdf-calc-main bad">⚠️ 원본 쪽수가 모자라요. (' + esc(plan.formula) + ')</div>' +
+        '<div class="pdf-calc-sub">빼기 옵션을 조정해 주세요. (예: [기존 마지막 페이지 빼기]를 풀면 돼요.)</div>';
+      box.hidden = false;
+      return;
+    }
+    var notes = [];
+    if (plan.options.addCover) notes.push('기존 첫 페이지(표지)를 빼고 스튜디오 앞표지 1쪽을 맨 앞에 붙여요');
+    if (plan.options.removeLast) notes.push('기존 마지막 1쪽을 빼요');
+    if (plan.options.addColophon) notes.push('전자책 판권지 1쪽을 맨 뒤에 붙여요');
+    var html = '';
+    html += '<div class="pdf-calc-main">' + esc(plan.formula) + '</div>';
+    html += '<div class="pdf-calc-sub">페이지 크기: ' + esc(info.sizeLabel) + ' (원본 쪽 크기를 그대로 유지해요)</div>';
+    html += '<div class="pdf-calc-sub">' + esc(notes.length ? notes.join(' · ') : '추가하거나 빼는 쪽 없이 원본 그대로예요') + '</div>';
+    if (plan.options.addColophon) {
+      var d = buildEbookColophonData();
+      html += '<div class="pdf-calc-sub">전자책 판권지 내용: ' + esc(d.title) + (d.sub ? ' — ' + esc(d.sub) : '') +
+        ' · ' + esc(d.author) + ' · ' + esc(d.publisher) + ' · ' + esc(d.dateText) +
+        ' · 전자책 정가 ' + esc(d.price) +
+        (d.isbnE ? ' · 전자책 ISBN ' + esc(d.isbnE) : ' · 전자책 ISBN 없음') +
+        (d.isbnP ? ' · 연관 종이책 ISBN ' + esc(d.isbnP) : '') + '</div>';
+    }
+    if (builtInfo && builtInfo.pageCount) {
+      html += '<div class="pdf-calc-sub pdf-calc-ok">✅ 방금 만든 완성 PDF: 총 ' + builtInfo.pageCount + '쪽 · ' + esc(builtInfo.sizeLabel) + '</div>';
+    }
+    html += '<div class="pdf-calc-sub">원본 PDF는 서버로 전송되지 않아요. 브라우저 안에서만 합쳐집니다.</div>';
+    box.innerHTML = html;
+    box.hidden = false;
+  }
+
+  function clearPdfSource(silent) {
+    pdfState.bytes = null; pdfState.name = ''; pdfState.info = null;
+    var inp = byId('filePdfSrc'); if (inp) inp.value = '';
+    var err = byId('pdfFileErr'); if (err) { err.hidden = true; err.textContent = ''; }
+    var calc = byId('pdfCalcResult'); if (calc) { calc.hidden = true; calc.innerHTML = ''; }
+    renderPdfSourceInfo();
+    if (!silent) toast('고른 PDF를 지웠어요');
+  }
+
+  function handlePdfFile(file) {
+    if (!file || pdfBusy) return;
+    var errEl = byId('pdfFileErr');
+    function fail(msg) {
+      if (errEl) { errEl.textContent = '❌ ' + msg; errEl.hidden = false; }
+      pdfState.bytes = null; pdfState.name = ''; pdfState.info = null;
+      renderPdfSourceInfo();
+      var calc = byId('pdfCalcResult'); if (calc) { calc.hidden = true; calc.innerHTML = ''; }
+      var inp = byId('filePdfSrc'); if (inp) inp.value = '';
+      toast(msg, true);
+    }
+    if (!/\.pdf$/i.test(file.name || '') && file.type !== 'application/pdf') {
+      fail('PDF 파일(.pdf)만 올릴 수 있어요.');
+      return;
+    }
+    if (!window.StudioPdfMaker) {
+      fail('PDF 도구를 불러오지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.');
+      return;
+    }
+    pdfBusy = true;
+    if (errEl) { errEl.hidden = true; errEl.textContent = ''; }
+    readFileBytes(file).then(function (bytes) {
+      return window.StudioPdfMaker.analyze(bytes).then(function (info) {
+        pdfState.bytes = bytes;
+        pdfState.name = file.name || 'PDF';
+        pdfState.info = info;
+        renderPdfSourceInfo();
+        var calc = byId('pdfCalcResult');
+        if (calc && !calc.hidden) renderPdfPreviewInfo();
+        toast('PDF를 읽었어요 (' + info.pageCount + '쪽 · ' + info.sizeLabel + ')');
+      });
+    }).catch(function (e) {
+      fail((e && e.message) || 'PDF 파일을 읽지 못했어요.');
+    }).then(function () { pdfBusy = false; });
+  }
+
+  /** [전자책용 완성 PDF 내려받기] — 이용권 코드 잠금! */
+  function exportCompletedPdf() {
+    if (!requireLicense('PDF 전자책 완성기')) return;
+    var btn = byId('btnPdfBuild');
+    if (pdfBusy) return;
+    if (!window.StudioPdfMaker) { toast('PDF 도구를 불러오지 못했어요. 페이지를 새로고침한 뒤 다시 시도해 주세요.', true); return; }
+    if (!pdfState.bytes || !pdfState.info) {
+      toast('먼저 [PDF 파일 선택]으로 PDF를 골라 주세요.', true);
+      try { var inp = byId('filePdfSrc'); if (inp && inp.closest) inp.closest('.pdf-step').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      return;
+    }
+    readPlan(); readLayout(); readColophon();
+    var plan = computePdfPlan();
+    if (!plan.valid) {
+      toast('원본 쪽수가 모자라 완성 PDF를 만들 수 없어요. 빼기 옵션을 조정해 주세요.', true);
+      renderPdfPreviewInfo();
+      return;
+    }
+    pdfBusy = true;
+    setBusy(btn, true, '완성 PDF 만드는 중');
+    var sizeMM = { w: pdfState.info.mmW, h: pdfState.info.mmH };
+    var coverJpeg = null;
+    var colophonJpeg = null;
+    function done() { pdfBusy = false; setBusy(btn, false); }
+
+    loadCoverImageEl(state.layout.coverImage, function (img) {
+      loadBarcodeImageEl(state.layout.barcodeImage, function (bimg) {
+        var chain = Promise.resolve();
+        if (plan.options.addCover) {
+          chain = chain.then(function () {
+            var cv;
+            try { cv = buildCoverCanvas('fronttrim', img, bimg, sizeMM); }
+            catch (e) { throw new Error('스튜디오 앞표지를 그리지 못했어요: ' + (e.message || '')); }
+            return canvasToJpegBytes(cv, 0.92).then(function (b) { coverJpeg = b; });
+          });
+        }
+        if (plan.options.addColophon) {
+          chain = chain.then(function () {
+            var data = buildEbookColophonData();
+            var cv;
+            try { cv = buildEbookColophonCanvas(sizeMM.w, sizeMM.h, data); }
+            catch (e) { throw new Error('전자책 판권지를 그리지 못했어요: ' + (e.message || '')); }
+            return canvasToJpegBytes(cv, 0.92).then(function (b) { colophonJpeg = b; });
+          });
+        }
+        chain.then(function () {
+          return window.StudioPdfMaker.build({
+            pdfBytes: pdfState.bytes,
+            options: plan.options,
+            coverJpeg: coverJpeg,
+            colophonJpeg: colophonJpeg,
+            meta: { title: state.plan.title || '', author: state.plan.author || '' }
+          });
+        }).then(function (res) {
+          var out = new Blob([res.bytes], { type: 'application/pdf' });
+          var fname = pdfOutputName();
+          download(fname, out, 'application/pdf');
+          done();
+          toast('전자책용 완성 PDF를 내려받았어요 (' + fname + ' · 총 ' + res.pageCount + '쪽 · ' + res.sizeLabel + ')');
+          renderPdfPreviewInfo(res);
+        }).catch(function (e) {
+          done();
+          toast((e && e.message) || '완성 PDF를 만들지 못했어요. 다시 시도해 주세요.', true);
+        });
+      });
+    });
   }
 
   /* ------------------------------------------------------------- EPUB 3 내보내기 */
@@ -5049,6 +5458,28 @@
         toast('인쇄용 HTML을 내려받았어요. 브라우저에서 열고 인쇄 → PDF 저장을 누르세요.');
       });
     });
+    // 5번 · PDF 전자책 완성기
+    on(byId('filePdfSrc'), 'change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      handlePdfFile(file);
+    });
+    on(byId('btnPdfClear'), 'click', function () { clearPdfSource(false); });
+    ['pdfOptCover', 'pdfOptLast', 'pdfOptColophon'].forEach(function (id) {
+      on(byId(id), 'change', function () {
+        if (byId('pdfCalcResult') && !byId('pdfCalcResult').hidden) renderPdfPreviewInfo();
+      });
+    });
+    on(byId('btnPdfPreviewInfo'), 'click', function () {
+      if (!pdfState.bytes) {
+        toast('먼저 [PDF 파일 선택]으로 PDF를 골라 주세요.', true);
+        try { var fi = byId('filePdfSrc'); if (fi && fi.closest) fi.closest('.pdf-step').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+        return;
+      }
+      readPlan(); readColophon();
+      renderPdfPreviewInfo();
+    });
+    on(byId('btnPdfBuild'), 'click', exportCompletedPdf);
     on(byId('btnSaveProject'), 'click', function () {
       if (!requireLicense('프로젝트 파일(.json) 저장')) return;
       var data = serializeProject();

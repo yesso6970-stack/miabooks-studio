@@ -7,9 +7,9 @@
 <meta name="description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서">
 <meta name="theme-color" content="#FCFAF5">
 <link rel="canonical" href="https://yesso6970-stack.github.io/miabooks-studio/">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225h">
-<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225h">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225h">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225i">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225i">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225i">
 <!-- Open Graph / 링크 미리보기 (카카오톡·페이스북·X) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="미아북스">
@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="미아북스 AI 출판 스튜디오">
 <meta name="twitter:description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서 — 미아북스">
 <meta name="twitter:image" content="https://yesso6970-stack.github.io/miabooks-studio/og-studio.png">
-<link rel="stylesheet" href="styles.css?v=20261225h">
+<link rel="stylesheet" href="styles.css?v=20261225i">
 </head>
 <body>
 
@@ -859,7 +859,7 @@
         <span class="step-num">5번</span>
         <div>
           <h2>내보내기</h2>
-          <p>원고를 파일로 내려받고, 전자책(EPUB 3)·인쇄용 PDF·백업 파일까지 한 번에 만들어요.</p>
+          <p>원고를 파일로 내려받고, 전자책(EPUB 3)·인쇄용 PDF·백업 파일, 이미 만든 PDF를 전자책용 완성 PDF로 만드는 PDF 전자책 완성기까지 한 번에 만들어요.</p>
         </div>
       </div>
 
@@ -939,6 +939,68 @@
           <div class="btn-row">
             <button type="button" class="btn danger" id="btnResetAll">빈 책으로 새로 시작</button>
           </div>
+        </div>
+      </div>
+
+      <!-- 5번 · PDF 전자책 완성기 (100% 브라우저 안에서 처리 · 서버 업로드 없음) -->
+      <div class="card pdf-maker-card" id="pdfMakerCard">
+        <div class="card-title">
+          <span class="t">📄 PDF 전자책 완성기</span>
+          <span class="badge brand">100% 브라우저 안에서 처리</span>
+        </div>
+        <p class="hint" style="margin-bottom:6px;">
+          이미 완성된 PDF(악보·그림책·종이책 PDF)를 올려서 <b>유페이퍼(챕터스)에 바로 올릴 수 있는 전자책용 완성 PDF</b>를 만들어요.
+          스튜디오 앞표지와 전자책 판권지는 한글 글자가 깨지지 않도록 그림으로 그려 넣어요.
+        </p>
+
+        <div class="pdf-step">
+          <div class="sub-title">1단계 · PDF 파일 고르기</div>
+          <div class="btn-row tight pdf-file-row">
+            <label class="file-label" for="filePdfSrc">📄 PDF 파일 선택
+              <input type="file" id="filePdfSrc" accept=".pdf,application/pdf">
+            </label>
+            <button type="button" class="btn sm" id="btnPdfClear" hidden>고른 PDF 지우기</button>
+          </div>
+          <div class="pdf-info" id="pdfSourceInfo" hidden>
+            <div class="pdf-info-row"><span class="k">파일명</span><span class="v" id="pdfFileName">-</span></div>
+            <div class="pdf-info-row"><span class="k">총 쪽수</span><span class="v" id="pdfPageCount">-</span></div>
+            <div class="pdf-info-row"><span class="k">첫 페이지 크기</span><span class="v" id="pdfPageSize">-</span></div>
+          </div>
+          <p class="field-msg err" id="pdfFileErr" role="alert" hidden></p>
+        </div>
+
+        <div class="pdf-step">
+          <div class="sub-title">2단계 · 간단 체크 옵션 3가지</div>
+          <label class="chk-line pdf-opt" for="pdfOptCover">
+            <input type="checkbox" id="pdfOptCover">
+            <span class="pdf-opt-body"><span class="pdf-opt-t">기존 첫 페이지(표지) 빼고 스튜디오 앞표지 붙이기</span><span class="pdf-opt-d">기존 첫 페이지(표지)를 빼고, 3번 탭에서 만든 스튜디오 앞표지를 이 PDF의 첫 페이지 크기에 맞춰 맨 앞에 붙여요.</span></span>
+          </label>
+          <label class="chk-line pdf-opt" for="pdfOptLast">
+            <input type="checkbox" id="pdfOptLast">
+            <span class="pdf-opt-body"><span class="pdf-opt-t">기존 마지막 페이지(종이책 판권지) 빼기</span><span class="pdf-opt-d">원본 PDF의 맨 마지막 1쪽을 빼요.</span></span>
+          </label>
+          <label class="chk-line pdf-opt" for="pdfOptColophon">
+            <input type="checkbox" id="pdfOptColophon" checked>
+            <span class="pdf-opt-body"><span class="pdf-opt-t">맨 뒤에 스튜디오 전자책 판권지 1쪽 붙이기</span><span class="pdf-opt-d">4번 탭의 제목·지은이·출판사·발행일·전자책 ISBN·전자책 정가·저작권 안내로 판권지 1쪽을 만들어 맨 뒤에 붙여요. (집 주소·전화·생년월일 같은 개인정보는 넣지 않아요.)</span></span>
+          </label>
+          <div class="notice warn" id="pdfIsbnWarn" role="alert" hidden>
+            <span class="ico" aria-hidden="true">⚠️</span>
+            <span id="pdfIsbnWarnText"></span>
+          </div>
+          <div class="notice">
+            <span class="ico" aria-hidden="true">🔒</span>
+            <span>원본 PDF는 서버로 전송되지 않아요. 브라우저 안에서만 안전하게 합쳐집니다.</span>
+          </div>
+        </div>
+
+        <div class="pdf-step">
+          <div class="sub-title">3단계 · 완성 PDF 만들기</div>
+          <div class="btn-row tight">
+            <button type="button" class="btn" id="btnPdfPreviewInfo">📄 완성 PDF 미리보기 정보 확인</button>
+            <button type="button" class="btn primary" id="btnPdfBuild">전자책용 완성 PDF 내려받기</button>
+          </div>
+          <p class="hint pdf-license-hint">💡 [📄 완성 PDF 미리보기 정보 확인]은 누구나 무료예요. [전자책용 완성 PDF 내려받기]는 이용권 코드를 입력한 뒤 누를 수 있어요.</p>
+          <div class="pdf-calc" id="pdfCalcResult" hidden></div>
         </div>
       </div>
     </section>
@@ -1557,9 +1619,11 @@
   <div style="padding:20px;text-align:center;">이 편집기는 자바스크립트가 필요해요. 브라우저 설정에서 자바스크립트를 켜 주세요.</div>
 </noscript>
 
-<script src="js/license.js?v=20261225h"></script>
-<script src="js/aiClient.js?v=20261225h"></script>
-<script src="js/epub.js?v=20261225h"></script>
-<script src="js/app.js?v=20261225h"></script>
+<script src="js/license.js?v=20261225i"></script>
+<script src="js/aiClient.js?v=20261225i"></script>
+<script src="js/epub.js?v=20261225i"></script>
+<script src="js/vendor/pdf-lib.min.js?v=20261225i"></script>
+<script src="js/pdfmaker.js?v=20261225i"></script>
+<script src="js/app.js?v=20261225i"></script>
 </body>
 </html>

@@ -3332,3 +3332,72 @@ input.is-invalid { border-color: var(--bad) !important; background: #FFF7F7; }
 }
 
 .license-modal #btnApplyLicense { min-width: 120px; }
+
+/* =========================================================
+   PDF 전자책 완성기 (5번 내보내기) — 2026-12-25 (i)
+   ========================================================= */
+.pdf-maker-card { margin-top: 14px; }
+.pdf-maker-card .card-title .badge { flex: 0 0 auto; }
+
+.pdf-step {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  min-width: 0;
+}
+.pdf-step:first-of-type { margin-top: 4px; padding-top: 0; border-top: 0; }
+.pdf-step .sub-title { margin: 0 0 8px; }
+.pdf-file-row { margin-top: 0; align-items: center; }
+
+.pdf-info {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pdf-info-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.pdf-info-row .k { flex: 0 0 auto; width: 86px; color: var(--ink-3); font-weight: 700; }
+.pdf-info-row .v { flex: 1 1 auto; min-width: 0; color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+
+.pdf-opt { margin-top: 7px; align-items: flex-start; }
+.pdf-opt:has(input:checked) { background: var(--brand-soft); border-color: #E6BFD9; }
+.pdf-opt-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pdf-opt-t { font-weight: 700; color: var(--ink); }
+.pdf-opt-d { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+
+.pdf-maker-card .notice { margin-top: 10px; }
+.pdf-license-hint { margin-top: 8px; }
+
+.pdf-calc {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid #E6C3DB;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.pdf-calc-main { font-size: 14px; font-weight: 800; color: var(--brand-deep); line-height: 1.55; }
+.pdf-calc-main.bad { color: var(--bad); }
+.pdf-calc-sub { margin-top: 4px; font-size: 12px; color: var(--ink-2); line-height: 1.55; }
+.pdf-calc-ok { color: var(--ok); font-weight: 700; }
+
+@media (max-width: 560px) {
+  .pdf-maker-card { padding: 16px 14px; }
+  .pdf-info-row .k { width: 74px; }
+  .pdf-step .btn-row .btn { width: 100%; }
+  .pdf-step .btn-row .file-label { width: 100%; }
+}
