@@ -4114,11 +4114,23 @@
     return lines.join('\n');
   }
 
+  /** 6번 탭 등록 문구용 ISBN — 빈칸이면 emptyText, ISBN-13 검증을 통과하지 못하면 원문 대신 '(올바른 ISBN-13 입력 필요)' */
+  var PUB_ISBN_NEED_TEXT = '(올바른 ISBN-13 입력 필요)';
+  var PUB_TOC_NOTE = '※ 등록용 목차는 실제 내보낸 EPUB/원고 목차와 일치하는지 최종 확인해 주세요.';
+
+  function publishIsbnText(value, emptyText) {
+    var raw = String(value == null ? '' : value).trim();
+    if (!raw) return emptyText || '';
+    return isValidIsbn13(raw) ? raw : PUB_ISBN_NEED_TEXT;
+  }
+
   function buildIsbnText() {
     var p = String(state.colophon.isbnP || '').trim();
     var e = String(state.colophon.isbnE || '').trim();
-    if (p && e) return '종이책 ISBN: ' + p + '\n전자책 ISBN: ' + e;
-    return p || e || '';
+    var pTxt = p ? publishIsbnText(p, '') : '';
+    var eTxt = e ? publishIsbnText(e, '') : '';
+    if (pTxt && eTxt) return '종이책 ISBN: ' + pTxt + '\n전자책 ISBN: ' + eTxt;
+    return pTxt || eTxt || '';
   }
 
   function buildPublishMeta() {
@@ -4131,8 +4143,8 @@
     lines.push('출판사: ' + (p.publisher || '미아북스'));
     lines.push('장르: ' + (p.genre || ''));
     lines.push('판형·쪽수: ' + n.pr.name + ' (' + n.pr.w + '×' + n.pr.h + 'mm) · ' + l.pages + '쪽');
-    lines.push('종이책 ISBN: ' + (c.isbnP || '미발급'));
-    lines.push('전자책 ISBN: ' + (c.isbnE || '없음'));
+    lines.push('종이책 ISBN: ' + publishIsbnText(c.isbnP, '미발급'));
+    lines.push('전자책 ISBN: ' + publishIsbnText(c.isbnE, '없음'));
     lines.push('');
     lines.push('■ 책 소개글');
     lines.push(buildBookDesc() || '(뒷표지 소개글이 아직 없어요 — 3번 조판·표지에서 입력할 수 있어요.)');
@@ -5031,7 +5043,7 @@
       save(true);
     });
     on(byId('btnPubCopyAll'), 'click', function () {
-      copyText(buildPublishMeta(), '등록용 책 정보를 복사했어요');
+      copyText(buildPublishMeta() + '\n\n' + PUB_TOC_NOTE, '등록용 책 정보를 복사했어요');
     });
     on(byId('btnPubCopyDesc'), 'click', function () {
       var desc = buildBookDesc();
