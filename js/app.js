@@ -1069,19 +1069,59 @@
     updateExportStats();
   }
 
+  /* --------- 장(章) 제목 판정 — 번호 목록과 구분 (js/epub.js와 같은 규칙) --------- */
+  var RE_CH_WORD = /^제\s*\d+\s*장(?:\s|:|\.|\]|$)/;
+  var RE_CH_EN = /^chapter\s+\d+\b/i;
+  var RE_NUM_ITEM = /^(\d+)\.\s*(?!\d)\S/;
+
+  /**
+   * 줄마다 "이 줄이 장(chapter) 제목인지"를 판정합니다.
+   * - `# 제목`, `제1장 ...`, `Chapter 1 ...` → 항상 장 제목
+   * - `1. 제목` 숫자 줄 → 바로 아래에 같은 번호의 절(`1.1 ...`)이나 본문이 이어질 때만 장 제목.
+   *   `1. 사과` / `2. 배` 처럼 내용 없이 번호만 나열한 목록은 장으로 자르지 않습니다.
+   */
+  function markManuscriptChapterLines(lines) {
+    var n = lines.length;
+    var mark = new Array(n);
+    var i;
+    for (i = 0; i < n; i++) mark[i] = false;
+    for (i = 0; i < n; i++) {
+      var t = String(lines[i] == null ? '' : lines[i]).trim();
+      if (!t) continue;
+      if (/^#\s+\S/.test(t) || RE_CH_WORD.test(t) || RE_CH_EN.test(t)) { mark[i] = true; continue; }
+      var m = RE_NUM_ITEM.exec(t);
+      if (!m) continue;
+      var no = m[1];
+      var j = i + 1;
+      while (j < n && !String(lines[j] == null ? '' : lines[j]).trim()) j++;
+      if (j >= n) continue;
+      var next = String(lines[j]).trim();
+      // (1) 같은 번호의 절(1.1 ...)이 이어지면 장 제목
+      if (new RegExp('^' + no + '\\.\\d+\\.?\\s*\\S').test(next)) { mark[i] = true; continue; }
+      // (2) 다음 줄이 또 다른 번호 항목·목록 기호·다른 제목이면 일반 목록으로 봅니다. (1. 사과 / 2. 배)
+      if (RE_NUM_ITEM.test(next)) continue;
+      if (/^(?:[-*•·]\s+|\d+[)\]]\s*\S)/.test(next)) continue;
+      if (/^#\s+\S/.test(next) || RE_CH_WORD.test(next) || RE_CH_EN.test(next)) continue;
+      if (/^#{2,}\s+\S/.test(next) || /^\d+\.\d+\.?\s*\S/.test(next)) continue;
+      // (3) 바로 아래에 본문이 이어지면 장 제목
+      mark[i] = true;
+    }
+    return mark;
+  }
+
   function parseManuscriptView() {
     var txt = byId('f_manuscript').value;
     state.manuscript = txt;
 
     var lines = txt.split(/\r?\n/);
+    var marks = markManuscriptChapterLines(lines);
     var heads = [];
     var paras = 0;
 
     lines.forEach(function (raw, idx) {
       var l = raw.trim();
       if (!l) return;
-      if (/^#{1}\s+\S/.test(l)) heads.push({ lv: 1, text: l.replace(/^#\s+/, ''), line: idx });
-      else if (/^\d+\.\s*(?!\d)/.test(l)) heads.push({ lv: 1, text: l, line: idx });
+      if (marks[idx]) heads.push({ lv: 1, text: l.replace(/^#\s+/, ''), line: idx });
       else if (/^#{2,}\s+\S/.test(l)) heads.push({ lv: 2, text: l.replace(/^#+\s+/, ''), line: idx });
       else if (/^\d+\.\d+\.?\s*\S/.test(l)) heads.push({ lv: 2, text: l, line: idx });
       else paras += 1;
@@ -2101,13 +2141,16 @@
       if (text.charCodeAt(i) === 10) lineStarts.push(i + 1);
     }
     var lineCount = lineStarts.length;
+    var marks = markManuscriptChapterLines(text.split('\n'));
     var heads = [];
     for (var li = 0; li < lineCount; li++) {
       var start = lineStarts[li];
       var end = li + 1 < lineCount ? lineStarts[li + 1] - 1 : text.length;
       var raw = text.slice(start, end).replace(/\r$/, '').trim();
       if (!raw) continue;
-      if (isManuscriptHeadingLine(raw)) heads.push({ line: li, text: manuscriptHeadingLabel(raw) });
+      if (marks[li] || /^#{2,}\s+\S/.test(raw) || /^\d+\.\d+\.?\s*\S/.test(raw)) {
+        heads.push({ line: li, text: manuscriptHeadingLabel(raw) });
+      }
     }
     return { text: text, lineStarts: lineStarts, heads: heads };
   }
@@ -2159,6 +2202,13 @@
     text = String(text == null ? '' : text);
 
     if (s.status === 'accepted') {
+      if (s.applied && Array.isArray(s.applied.spans) && s.applied.spans.length) {
+        var sp0 = s.applied.spans[0];
+        var apFrom = s.applied.from || s.suggestion || '';
+        if (sp0.start >= 0 && apFrom && text.substr(sp0.start, sp0.end - sp0.start) === apFrom) {
+          return { start: sp0.start, end: sp0.end, text: apFrom, accepted: true };
+        }
+      }
       if (s.source === 'rule') {
         var rAt = text.indexOf(s.suggestion);
         if (rAt >= 0) return { start: rAt, end: rAt + s.suggestion.length, text: s.suggestion, accepted: true };
@@ -2376,54 +2426,156 @@
     return null;
   }
 
+  /**
+   * 수락으로 원고가 바뀐 자리(여러 곳일 수 있음)를 기록해 두고,
+   * 다른 제안들의 위치 표시를 그만큼 밀어 줍니다.
+   */
+  function shiftSuggestionsAfterApply(skip, spans, fromLen, toLen) {
+    var delta = toLen - fromLen;
+    if (!delta || !spans.length) return;
+    function shiftPos(p) {
+      if (typeof p !== 'number') return p;
+      var d = 0;
+      for (var i = 0; i < spans.length; i++) {
+        if (p > spans[i].origStart) d += delta;
+      }
+      return p + d;
+    }
+    state.suggestions.forEach(function (o) {
+      if (o === skip) return;
+      if (typeof o.start === 'number') o.start = shiftPos(o.start);
+      if (typeof o.end === 'number') o.end = shiftPos(o.end);
+      if (o.applied && Array.isArray(o.applied.spans)) {
+        o.applied.spans.forEach(function (sp) {
+          sp.start = shiftPos(sp.start);
+          sp.end = shiftPos(sp.end);
+        });
+        if (typeof o.applied.idx === 'number' && o.applied.spans.length) o.applied.idx = o.applied.spans[0].start;
+      }
+    });
+  }
+
+  function shiftSuggestionsAfterUndo(skip, spans, fromLen, toLen) {
+    var delta = toLen - fromLen;
+    if (!delta || !spans.length) return;
+    function shiftPos(p) {
+      if (typeof p !== 'number') return p;
+      var d = 0;
+      for (var i = 0; i < spans.length; i++) {
+        if (p > spans[i].start) d += delta;
+      }
+      return p + d;
+    }
+    state.suggestions.forEach(function (o) {
+      if (o === skip) return;
+      if (typeof o.start === 'number') o.start = shiftPos(o.start);
+      if (typeof o.end === 'number') o.end = shiftPos(o.end);
+      if (o.applied && Array.isArray(o.applied.spans)) {
+        o.applied.spans.forEach(function (sp) {
+          sp.start = shiftPos(sp.start);
+          sp.end = shiftPos(sp.end);
+        });
+        if (typeof o.applied.idx === 'number' && o.applied.spans.length) o.applied.idx = o.applied.spans[0].start;
+      }
+    });
+  }
+
   function applySuggestion(s) {
     var ms = byId('f_manuscript').value;
+    var beforeText = ms;
+    var from = s.original;
+    var to = s.suggestion;
+    if (!from) return false;
+
+    var spans = [];
+    var out = '';
+    var fromPos = 0;
+    var at;
+
     if (s.source === 'rule') {
-      if (ms.indexOf(s.original) < 0) return false;
-      var replaced = ms.split(s.original).join(s.suggestion);
-      s.applied = { from: s.suggestion, to: s.original, count: s.count || 0 };
-      byId('f_manuscript').value = replaced;
-      state.manuscript = replaced;
-      return true;
+      // 규칙 교정은 원고에 나오는 같은 오류를 모두 바꾸되,
+      // 바꾼 자리를 하나하나(origStart·start·end) 기록해 되돌리기가 그 자리만 정확히 복원하게 합니다.
+      while ((at = ms.indexOf(from, fromPos)) >= 0) {
+        out += ms.slice(fromPos, at);
+        var st = out.length;
+        out += to;
+        spans.push({ start: st, end: out.length, origStart: at });
+        fromPos = at + from.length;
+      }
+      if (!spans.length) return false;
+      out += ms.slice(fromPos);
+    } else {
+      var start = typeof s.start === 'number' ? s.start : 0;
+      var end = typeof s.end === 'number' ? s.end : ms.length;
+      var idx = ms.indexOf(from, start);
+      if (idx < 0 || idx >= end) {
+        idx = ms.indexOf(from);
+        if (idx < 0) return false;
+      }
+      out = ms.slice(0, idx) + to + ms.slice(idx + from.length);
+      spans.push({ start: idx, end: idx + to.length, origStart: idx });
     }
 
-    var start = typeof s.start === 'number' ? s.start : 0;
-    var end = typeof s.end === 'number' ? s.end : ms.length;
-    var idx = ms.indexOf(s.original, start);
-    if (idx < 0 || idx >= end) {
-      idx = ms.indexOf(s.original);
-      if (idx < 0) return false;
-    }
-
-    var delta = s.suggestion.length - s.original.length;
-    byId('f_manuscript').value = ms.slice(0, idx) + s.suggestion + ms.slice(idx + s.original.length);
-    state.manuscript = byId('f_manuscript').value;
-    s.applied = { idx: idx, from: s.suggestion, to: s.original };
+    byId('f_manuscript').value = out;
+    state.manuscript = out;
+    s.applied = {
+      idx: spans[0].start,
+      from: to,            // 지금 원고에 들어가 있는 글자(되돌릴 때 지울 글자)
+      to: from,            // 되돌리면 복원할 원래 글자
+      count: s.count || 0,
+      spans: spans,
+      beforeText: beforeText,
+      afterText: out
+    };
 
     // 같은 구간을 보고 있는 다른 제안들의 위치를 밀어 줍니다.
-    state.suggestions.forEach(function (o) {
-      if (o === s || o.source !== 'ai' || typeof o.end !== 'number') return;
-      if (o.start > idx) { o.start += delta; o.end += delta; }
-      else if (o.end > idx) { o.end += delta; }
-    });
+    shiftSuggestionsAfterApply(s, spans, from.length, to.length);
     return true;
   }
 
   function undoAccept(s) {
     if (!s.applied) return false;
+    var ap = s.applied;
     var ms = byId('f_manuscript').value;
-    if (s.source === 'rule') {
-      if (ms.indexOf(s.applied.from) < 0) return false;
-      byId('f_manuscript').value = ms.split(s.applied.from).join(s.applied.to);
-    } else {
-      var at = s.applied.idx;
-      if (ms.substr(at, s.applied.from.length) !== s.applied.from) {
-        at = ms.indexOf(s.applied.from);
-        if (at < 0) return false;
-      }
-      byId('f_manuscript').value = ms.slice(0, at) + s.applied.to + ms.slice(at + s.applied.from.length);
+    var from = ap.from;
+    var to = ap.to;
+    if (!from) return false;
+
+    var newText = null;
+
+    // 1) 수락 직후 원고 그대로면 → 그때 저장해 둔 이전 원고 스냅샷으로 100% 원복 ("금새 일어났다. 금세 웃었다.")
+    if (typeof ap.beforeText === 'string' && typeof ap.afterText === 'string' && ms === ap.afterText) {
+      newText = ap.beforeText;
     }
-    state.manuscript = byId('f_manuscript').value;
+
+    // 2) 그 사이 다른 편집이 있었다면 → 이 제안이 바꾼 자리(span)만 정확히 원래 글자로 되돌립니다.
+    if (newText == null && Array.isArray(ap.spans) && ap.spans.length) {
+      var spans = ap.spans.slice().sort(function (a, b) { return b.start - a.start; });
+      var allMatch = spans.every(function (sp) {
+        return sp.start >= 0 && sp.end <= ms.length && ms.substr(sp.start, sp.end - sp.start) === from;
+      });
+      if (allMatch) {
+        var t = ms;
+        spans.forEach(function (sp) { t = t.slice(0, sp.start) + to + t.slice(sp.end); });
+        newText = t;
+      }
+    }
+
+    // 3) 위치 기록이 없는 예전 저장본은 한 곳만 되돌립니다.
+    if (newText == null && typeof ap.idx === 'number') {
+      var at = ap.idx;
+      if (ms.substr(at, from.length) !== from) at = findOccurrenceNear(ms, from, at);
+      if (at >= 0) newText = ms.slice(0, at) + to + ms.slice(at + from.length);
+    }
+
+    if (newText == null) return false;
+
+    var undoSpans = Array.isArray(ap.spans) && ap.spans.length
+      ? ap.spans.slice().sort(function (a, b) { return a.start - b.start; })
+      : [{ start: ap.idx || 0, end: (ap.idx || 0) + from.length }];
+    byId('f_manuscript').value = newText;
+    state.manuscript = newText;
+    shiftSuggestionsAfterUndo(s, undoSpans, from.length, to.length);
     s.applied = null;
     return true;
   }
@@ -2600,8 +2752,12 @@
   var COVER_H_POS_HIDE = ['left', 'center', 'right', 'hide'];
   var FONT_SERIF = '"Hahmlet", "Nanum Myeongjo", "Noto Serif KR", "Noto Serif CJK KR", Batang, 바탕, Georgia, serif';
   var FONT_SANS = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif';
-  var COVER_MAX_W = 1800;
-  var COVER_MAX_H = 2400;
+  var COVER_MAX_W = 3600;
+  var COVER_MAX_H = 4800;
+  var COVER_MAX_PIXELS = 12000000; // 약 1200만 화소 상한 — 300dpi 펼침표지(3620×2551 약 924만)를 덮으면서 브라우저 메모리 보호
+  var PRINT_DPI = 300;
+
+  function mmToPrintPx(mm) { return Math.max(1, Math.round(mm * PRINT_DPI / 25.4)); }
 
   function safeColor(v, fallback) {
     return /^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : fallback;
@@ -2761,7 +2917,7 @@
     byId('spSize').textContent = n.pr.w + '×' + n.pr.h;
     byId('spSpine').textContent = n.spine.toFixed(1) + 'mm';
     byId('spTotal').textContent = n.totalW.toFixed(1) + '×' + n.totalH.toFixed(1);
-    byId('spreadNote').textContent = '도련 ' + n.l.bleed + 'mm 포함 펼침표지 ' + n.totalW.toFixed(1) + ' × ' + n.totalH.toFixed(1) + ' mm · 책등 ' + n.spine.toFixed(1) + 'mm';
+    byId('spreadNote').textContent = '도련 ' + n.l.bleed + 'mm 포함 펼침표지 ' + n.totalW.toFixed(1) + ' × ' + n.totalH.toFixed(1) + ' mm · 책등 ' + n.spine.toFixed(1) + 'mm · 인쇄 300dpi ' + mmToPrintPx(n.totalW) + '×' + mmToPrintPx(n.totalH) + 'px';
 
     var spread = byId('coverSpread');
     var l = state.layout;
@@ -2821,7 +2977,7 @@
       bcOut.innerHTML = '<img src="' + esc(state.layout.barcodeImage) + '" alt="실제 ISBN 바코드 이미지">';
     } else {
       bcOut.classList.remove('has-barcode-img');
-      var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-0';
+      var isbn = byId('k_isbnP').value.trim() || '979-11-00000-00-7';
       var price = byId('k_price').value.trim() || '15,000원';
       bcOut.innerHTML = '<div class="bars"></div>ISBN ' + esc(isbn) + '<br>' + esc(price);
     }
@@ -2832,13 +2988,14 @@
   }
 
   function typesetParagraphs(text, maxParas, maxChars) {
-    var lines = String(text || '').split(/\r?\n/);
+    var rawLines = String(text || '').split(/\r?\n/);
+    var marks = markManuscriptChapterLines(rawLines);
     var out = [];
     var chars = 0;
-    for (var i = 0; i < lines.length; i++) {
-      var t = lines[i].replace(/\s+/g, ' ').trim();
+    for (var i = 0; i < rawLines.length; i++) {
+      var t = rawLines[i].replace(/\s+/g, ' ').trim();
       if (!t) continue;
-      if (isManuscriptHeadingLine(t)) continue;
+      if (marks[i] || /^#{2,}\s+\S/.test(t) || /^\d+\.\d+\.?\s*\S/.test(t)) continue;
       if (/^-{3,}$/.test(t)) continue;
       out.push(t);
       chars += t.length;
@@ -2911,7 +3068,8 @@
         try {
           var w = img.naturalWidth || img.width;
           var h = img.naturalHeight || img.height;
-          var scale = Math.min(1, COVER_MAX_W / w, COVER_MAX_H / h);
+          var pixelScale = Math.sqrt(COVER_MAX_PIXELS / Math.max(1, w * h));
+          var scale = Math.min(1, COVER_MAX_W / w, COVER_MAX_H / h, pixelScale);
           var outW = Math.max(1, Math.round(w * scale));
           var outH = Math.max(1, Math.round(h * scale));
           var out = dataUrl;
@@ -2932,7 +3090,7 @@
           syncCoverControls();
           renderCover();
           save();
-          toast('표지 이미지를 넣었어요' + (scale < 1 ? ' (가로 1800px 이하로 줄였어요)' : ''));
+          toast('표지 이미지를 넣었어요' + (scale < 1 ? ' (인쇄용 고해상도 기준 ' + outW + '×' + outH + 'px로 줄였어요)' : ''));
         } catch (err) {
           toast('이미지를 표지에 넣지 못했어요: ' + (err.message || ''), true);
         }
@@ -3016,9 +3174,10 @@
     var n = layoutNumbers();
     var pr = n.pr, l = n.l, bleed = l.bleed;
     var W, H;
-    if (mode === 'spread') { W = 1800; H = Math.round(1800 * n.totalH / n.totalW); }
-    else if (mode === 'fronttrim') { W = 1600; H = Math.round(1600 * pr.h / pr.w); }
-    else { W = 1200; H = Math.round(1200 * (pr.h + bleed * 2) / (pr.w + bleed)); }
+    // 인쇄·전자책용 표지는 모두 mm를 300dpi 픽셀로 환산합니다: px = round(mm × 300 / 25.4)
+    if (mode === 'spread') { W = mmToPrintPx(n.totalW); H = mmToPrintPx(n.totalH); }
+    else if (mode === 'fronttrim') { W = mmToPrintPx(pr.w); H = mmToPrintPx(pr.h); }
+    else { W = mmToPrintPx(pr.w + bleed * 2); H = mmToPrintPx(pr.h + bleed * 2); }
     return { W: W, H: H, pr: pr, l: l, bleed: bleed, spineMm: n.spine, totalW: n.totalW, totalH: n.totalH };
   }
 
@@ -3102,7 +3261,7 @@
       if (barcodePos === 'hide') return;
       var isbnEl = byId('k_isbnP');
       var priceEl = byId('k_price');
-      var isbn = (isbnEl && isbnEl.value.trim()) || '979-11-00000-00-0';
+      var isbn = (isbnEl && isbnEl.value.trim()) || '979-11-00000-00-7';
       var price = (priceEl && priceEl.value.trim()) || '15,000원';
       var bPadX = faceW * (tpl === 'frame' ? 0.062 : 0.045);
       var bw = Math.min(faceW - bPadX * 2, faceW * 0.42);
@@ -3287,7 +3446,7 @@
     }
 
     function drawSpreadImageFrontCrop() {
-      var offW = 2400;
+      var offW = 3600;
       var offH = Math.round(offW * m.totalH / m.totalW);
       var off = document.createElement('canvas');
       off.width = offW; off.height = offH;
@@ -3334,6 +3493,102 @@
     }
   }
 
+  /* --------- PNG 300dpi(pHYs) · JPEG 300dpi(JFIF) 메타 넣기 --------- */
+
+  function crc32Bytes(u8) {
+    if (window.MiaEpub && typeof window.MiaEpub.crc32 === 'function') return window.MiaEpub.crc32(u8);
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < u8.length; i++) {
+      crc ^= u8[i];
+      for (var k = 0; k < 8; k++) crc = (crc & 1) ? (0xEDB88320 ^ (crc >>> 1)) : (crc >>> 1);
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /** PNG IHDR 바로 뒤에 pHYs(1m당 픽셀 수) 청크를 끼워 넣어 300dpi 정보를 기록합니다. */
+  function pngWithDpi(u8, dpi) {
+    try {
+      if (!u8 || u8.length < 33) return u8;
+      var sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+      for (var s = 0; s < 8; s++) if (u8[s] !== sig[s]) return u8;
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      var ihdrLen = dv.getUint32(8);
+      var insertAt = 8 + 4 + 4 + ihdrLen + 4; // IHDR 청크 끝
+      if (insertAt > u8.length) return u8;
+      var ppm = Math.round(dpi / 0.0254); // 300dpi → 11811 px/m
+      var chunk = new Uint8Array(4 + 4 + 9 + 4);
+      var cv = new DataView(chunk.buffer);
+      cv.setUint32(0, 9);
+      chunk[4] = 0x70; chunk[5] = 0x48; chunk[6] = 0x59; chunk[7] = 0x73; // "pHYs"
+      cv.setUint32(8, ppm);
+      cv.setUint32(12, ppm);
+      chunk[16] = 1; // 단위: m
+      cv.setUint32(17, crc32Bytes(chunk.subarray(4, 17)));
+      var out = new Uint8Array(u8.length + chunk.length);
+      out.set(u8.subarray(0, insertAt), 0);
+      out.set(chunk, insertAt);
+      out.set(u8.subarray(insertAt), insertAt + chunk.length);
+      return out;
+    } catch (e) { return u8; }
+  }
+
+  /** JPEG의 JFIF APP0 헤더에 300dpi 해상도(units=1, 300×300)를 기록합니다. */
+  function jpegWithDpi(u8, dpi) {
+    try {
+      if (!u8 || u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return u8;
+      if (u8[2] === 0xFF && u8[3] === 0xE0 && u8[4] === 0x4A && u8[5] === 0x46 && u8[6] === 0x49 && u8[7] === 0x46) {
+        var out = new Uint8Array(u8);
+        var dv = new DataView(out.buffer);
+        out[11] = 1; // dots per inch
+        dv.setUint16(12, dpi);
+        dv.setUint16(14, dpi);
+        return out;
+      }
+      // APP0가 없으면 SOI(FF D8) 바로 뒤에 JFIF APP0 18바이트를 끼워 넣습니다.
+      var app0 = new Uint8Array([
+        0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00,
+        0x01, 0x01, 0x01, (dpi >> 8) & 255, dpi & 255, (dpi >> 8) & 255, dpi & 255, 0x00, 0x00
+      ]);
+      var res = new Uint8Array(u8.length + app0.length);
+      res.set(u8.subarray(0, 2), 0);
+      res.set(app0, 2);
+      res.set(u8.subarray(2), 2 + app0.length);
+      return res;
+    } catch (e) { return u8; }
+  }
+
+  function canvasToPngBlobAtDpi(cv, dpi) {
+    return new Promise(function (resolve) {
+      function finish(blob) {
+        if (!blob) { resolve(null); return; }
+        if (blob.arrayBuffer) {
+          blob.arrayBuffer().then(function (buf) {
+            var withDpi = pngWithDpi(new Uint8Array(buf), dpi);
+            resolve(new Blob([withDpi], { type: 'image/png' }));
+          }).catch(function () { resolve(blob); });
+        } else resolve(blob);
+      }
+      if (cv.toBlob) cv.toBlob(finish, 'image/png');
+      else finish(new Blob([pngWithDpi(dataUrlBytes(cv.toDataURL('image/png')), dpi)], { type: 'image/png' }));
+    });
+  }
+
+  function canvasToJpegBlobAtDpi(cv, quality, dpi) {
+    return new Promise(function (resolve) {
+      function finish(blob) {
+        if (!blob) { resolve(null); return; }
+        if (blob.arrayBuffer) {
+          blob.arrayBuffer().then(function (buf) {
+            var withDpi = jpegWithDpi(new Uint8Array(buf), dpi);
+            resolve(new Blob([withDpi], { type: 'image/jpeg' }));
+          }).catch(function () { resolve(blob); });
+        } else resolve(blob);
+      }
+      if (cv.toBlob) cv.toBlob(finish, 'image/jpeg', quality);
+      else finish(new Blob([jpegWithDpi(dataUrlBytes(cv.toDataURL('image/jpeg', quality)), dpi)], { type: 'image/jpeg' }));
+    });
+  }
+
   function exportCoverPng() {
     readLayout();
     readPlan();
@@ -3342,26 +3597,21 @@
     if (btn) btn.disabled = true;
     loadCoverImageEl(state.layout.coverImage, function (img) {
       loadBarcodeImageEl(state.layout.barcodeImage, function (bimg) {
-        if (btn) btn.disabled = false;
         var cv;
         try { cv = buildCoverCanvas('spread', img, bimg); }
-        catch (e) { toast('펼침표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
+        catch (e) { if (btn) btn.disabled = false; toast('펼침표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
         var name = safeFileName('_펼침표지.png');
-        if (cv.toBlob) {
-          cv.toBlob(function (blob) {
-            if (!blob) { toast('PNG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
-            download(name, blob, 'image/png');
-            toast('펼침표지 PNG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px)');
-          }, 'image/png');
-        } else {
-          download(name, dataUrlBytes(cv.toDataURL('image/png')), 'image/png');
-          toast('펼침표지 PNG를 내려받았어요');
-        }
+        canvasToPngBlobAtDpi(cv, PRINT_DPI).then(function (blob) {
+          if (btn) btn.disabled = false;
+          if (!blob) { toast('PNG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
+          download(name, blob, 'image/png');
+          toast('펼침표지 PNG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px · 300dpi · 인쇄용)');
+        });
       });
     });
   }
 
-  /** 전자책 표지용 앞표지 JPG (앞표지만 · 도련 없음 · 재단 판형 비율) */
+  /** 전자책 표지용 앞표지 JPG (앞표지만 · 도련 없음 · 재단 판형 비율 · 300dpi) */
   function exportFrontCoverJpg() {
     readLayout();
     readPlan();
@@ -3369,18 +3619,16 @@
     var btn = byId('btnDlFrontJpg');
     if (btn) btn.disabled = true;
     loadCoverImageEl(state.layout.coverImage, function (img) {
-      if (btn) btn.disabled = false;
       var cv;
       try { cv = buildCoverCanvas('fronttrim', img); }
-      catch (e) { toast('앞표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
+      catch (e) { if (btn) btn.disabled = false; toast('앞표지를 그리지 못했어요: ' + (e.message || ''), true); return; }
       var name = safeFileName('_앞표지.jpg');
-      var finish = function (blob) {
+      canvasToJpegBlobAtDpi(cv, 0.92, PRINT_DPI).then(function (blob) {
+        if (btn) btn.disabled = false;
         if (!blob) { toast('JPG를 만들지 못했어요. 다시 시도해 주세요.', true); return; }
         download(name, blob, 'image/jpeg');
-        toast('앞표지 JPG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px · 전자책 표지용)');
-      };
-      if (cv.toBlob) cv.toBlob(finish, 'image/jpeg', 0.92);
-      else download(name, dataUrlBytes(cv.toDataURL('image/jpeg', 0.92)), 'image/jpeg');
+        toast('앞표지 JPG를 내려받았어요 (' + cv.width + '×' + cv.height + 'px · 300dpi · 전자책 표지용)');
+      });
     });
   }
 
@@ -3547,8 +3795,101 @@
     return lines.filter(function (l) { return l !== ''; }).join('\n');
   }
 
+  /* --------- ISBN-13 검증 (978/979 + 13자리 + 가중치 1·3 체크디지트) --------- */
+
+  function isbnDigits(v) { return String(v == null ? '' : v).replace(/[\s\-–—]/g, '').toUpperCase(); }
+
+  function isValidIsbn13(v) {
+    var s = isbnDigits(v);
+    if (!/^(978|979)\d{10}$/.test(s)) return false;
+    var sum = 0;
+    for (var i = 0; i < 13; i++) sum += (i % 2 === 0 ? 1 : 3) * (s.charCodeAt(i) - 48);
+    return sum % 10 === 0;
+  }
+
+  var ISBN_INVALID_MSG = '올바른 ISBN-13(13자리·검증번호)을 입력해 주세요';
+
+  function isbnStatus(v) {
+    var raw = String(v == null ? '' : v).trim();
+    if (!raw) return { state: 'empty', ok: false };
+    return isValidIsbn13(raw) ? { state: 'valid', ok: true } : { state: 'invalid', ok: false };
+  }
+
+  function renderIsbnFieldMsg(inputId, msgEl) {
+    var inp = byId(inputId);
+    if (!inp || !msgEl) return;
+    var st = isbnStatus(inp.value);
+    inp.classList.toggle('is-invalid', st.state === 'invalid');
+    inp.setAttribute('aria-invalid', st.state === 'invalid' ? 'true' : 'false');
+    if (st.state === 'invalid') {
+      msgEl.textContent = '❌ ' + ISBN_INVALID_MSG;
+      msgEl.className = 'field-msg err';
+      msgEl.hidden = false;
+    } else if (st.state === 'valid') {
+      msgEl.textContent = '✅ 올바른 ISBN-13이에요 (13자리·검증번호 통과)';
+      msgEl.className = 'field-msg ok';
+      msgEl.hidden = false;
+    } else {
+      msgEl.textContent = '';
+      msgEl.className = 'field-msg';
+      msgEl.hidden = true;
+    }
+  }
+
+  /* --------- 원고에 붙인 판권지 블록 찾기 / 떼어 내기 (내보내기 중복 방지) --------- */
+
+  var RE_COLOPHON_FIRST = /^도서명\s*\|/;
+  var RE_COLOPHON_RIGHTS = /^©\s*\d{4}.*All rights reserved/i;
+
+  function findColophonRange(text) {
+    var lines = String(text == null ? '' : text).split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (!RE_COLOPHON_FIRST.test(lines[i].trim())) continue;
+      for (var j = i + 1; j < Math.min(lines.length, i + 20); j++) {
+        if (!RE_COLOPHON_RIGHTS.test(lines[j].trim())) continue;
+        var endLine = j + 1;
+        for (var k = j + 1; k < Math.min(lines.length, j + 4); k++) {
+          if (/사용할 수 없습니다/.test(lines[k])) { endLine = k + 1; break; }
+        }
+        return { startLine: i, endLine: endLine };
+      }
+    }
+    return null;
+  }
+
+  function textHasColophon(text) {
+    return !!findColophonRange(text);
+  }
+
+  function stripColophonsOnce(text) {
+    var r = findColophonRange(text);
+    if (!r) return { text: String(text == null ? '' : text), removed: false };
+    var lines = String(text).split('\n');
+    var before = lines.slice(0, r.startLine);
+    var after = lines.slice(r.endLine);
+    while (before.length && !before[before.length - 1].trim()) before.pop();
+    if (before.length && /^-{3,}$/.test(before[before.length - 1].trim())) before.pop();
+    while (before.length && !before[before.length - 1].trim()) before.pop();
+    while (after.length && !after[0].trim()) after.shift();
+    return { text: before.concat(after).join('\n').replace(/\s+$/, ''), removed: true };
+  }
+
+  function stripColophons(text) {
+    var cur = String(text == null ? '' : text);
+    var removed = false;
+    for (var guard = 0; guard < 10; guard++) {
+      var r = stripColophonsOnce(cur);
+      if (!r.removed) break;
+      cur = r.text;
+      removed = true;
+    }
+    return { text: cur, removed: removed };
+  }
+
   function renderColophon() {
     byId('colophonOut').textContent = buildColophon();
+    renderIsbnFieldMsg('k_isbnP', byId('k_isbnPMsg'));
+    renderIsbnFieldMsg('k_isbnE', byId('k_isbnEMsg'));
   }
 
   /** 3번 바코드 위치 옆 안내 → 4번 판권지·출간의 ISBN 칸으로 이동해 바로 입력하게 합니다. */
@@ -3632,10 +3973,12 @@
       return list;
     }
     var cur = null;
-    String(state.manuscript || '').split(/\r?\n/).forEach(function (line) {
+    var msLines = String(state.manuscript || '').split(/\r?\n/);
+    var marks = markManuscriptChapterLines(msLines);
+    msLines.forEach(function (line, idx) {
       var t = line.trim();
       if (!t) return;
-      if (/^(?:#\s+|\d+\.\s*(?!\d))/.test(t)) {
+      if (marks[idx]) {
         cur = { title: t.replace(/^#\s+/, ''), sections: [] };
         list.push(cur);
       } else if (cur && /^(?:#{2,}\s+|\d+\.\d+\.?\s*\S)/.test(t)) {
@@ -3691,8 +4034,15 @@
   function updatePubBadge(el, ok, okText, warnText) {
     if (!el) return;
     el.textContent = (ok ? '✅ ' : '⚠️ ') + (ok ? okText : warnText);
-    el.classList.remove('ok', 'warn', 'bad');
+    el.classList.remove('ok', 'warn', 'bad', 'is-long');
     el.classList.add(ok ? 'ok' : 'warn');
+  }
+
+  function updatePubBadgeBad(el, text) {
+    if (!el) return;
+    el.textContent = '❌ ' + text;
+    el.classList.remove('ok', 'warn', 'bad', 'is-long');
+    el.classList.add('bad', 'is-long');
   }
 
   function renderPublish() {
@@ -3726,9 +4076,19 @@
     updatePubBadge(byId('pubPaperSpreadBadge'), spreadOk, 'PNG 준비됨', '확인 필요');
 
     var isbnP = String(c.isbnP || '').trim();
-    totalCount++; if (isbnP) okCount++;
-    byId('pubPaperIsbn').textContent = isbnP || '아직 없음';
-    updatePubBadge(byId('pubPaperIsbnBadge'), !!isbnP, '준비됨', '확인 필요');
+    var stP = isbnStatus(isbnP);
+    totalCount++; if (stP.ok) okCount++;
+    var isbnPBadge = byId('pubPaperIsbnBadge');
+    if (stP.state === 'empty') {
+      byId('pubPaperIsbn').textContent = '아직 없음';
+      updatePubBadge(isbnPBadge, false, '준비됨', '아직 없음 — 확인 필요');
+    } else if (stP.state === 'invalid') {
+      byId('pubPaperIsbn').textContent = isbnP + ' — 형식 오류';
+      updatePubBadgeBad(isbnPBadge, ISBN_INVALID_MSG);
+    } else {
+      byId('pubPaperIsbn').textContent = isbnP + ' · 검증번호 통과';
+      updatePubBadge(isbnPBadge, true, '준비됨', '확인 필요');
+    }
 
     // ----- 전자책 (EPUB 3)
     totalCount++; okCount++; // 리플로우어블 EPUB 3는 앱이 항상 만들어 줍니다
@@ -3746,9 +4106,19 @@
     if (coverBadge) coverBadge.dataset.jump = (coverOk ? 'layout' : 'plan');
 
     var isbnE = String(c.isbnE || '').trim();
-    totalCount++; if (isbnE) okCount++;
-    byId('pubEbookIsbn').textContent = isbnE || '아직 없음';
-    updatePubBadge(byId('pubEbookIsbnBadge'), !!isbnE, '준비됨', '확인 필요');
+    var stE = isbnStatus(isbnE);
+    totalCount++; if (stE.ok) okCount++;
+    var isbnEBadge = byId('pubEbookIsbnBadge');
+    if (stE.state === 'empty') {
+      byId('pubEbookIsbn').textContent = '아직 없음';
+      updatePubBadge(isbnEBadge, false, '준비됨', '아직 없음 — 확인 필요');
+    } else if (stE.state === 'invalid') {
+      byId('pubEbookIsbn').textContent = isbnE + ' — 형식 오류';
+      updatePubBadgeBad(isbnEBadge, ISBN_INVALID_MSG);
+    } else {
+      byId('pubEbookIsbn').textContent = isbnE + ' · 검증번호 통과';
+      updatePubBadge(isbnEBadge, true, '준비됨', '확인 필요');
+    }
 
     var chapters = publishChapters();
     var tocOk = chapters.length > 0;
@@ -3808,8 +4178,8 @@
   }
 
   function manuscriptToPlain() {
-    var ms = (state.manuscript || '').trim();
-    return ms ? ms + '\n\n────────────────\n\n' + buildColophon() + '\n' : buildColophon() + '\n';
+    var body = stripColophons(state.manuscript || '').text.trim();
+    return body ? body + '\n\n────────────────\n\n' + buildColophon() + '\n' : buildColophon() + '\n';
   }
 
   function manuscriptToMarkdown() {
@@ -3818,11 +4188,13 @@
     if (p.sub) head += '> ' + p.sub + '\n\n';
     if (p.author) head += p.author + ' 지음 · ' + (p.publisher || '미아북스') + '\n\n';
 
-    var body = (state.manuscript || '').split(/\r?\n/).map(function (line) {
+    var msLines = stripColophons(state.manuscript || '').text.split(/\r?\n/);
+    var marks = markManuscriptChapterLines(msLines);
+    var body = msLines.map(function (line, idx) {
       var t = line.trim();
       if (!t) return '';
+      if (marks[idx]) return '## ' + t.replace(/^#\s+/, '');
       if (/^\d+\.\d+\.?\s*\S/.test(t)) return '### ' + t.replace(/^#+\s*/, '');
-      if (/^\d+\.\s*(?!\d)/.test(t)) return '## ' + t.replace(/^#+\s*/, '');
       if (/^#+\s*\S/.test(t)) return '### ' + t.replace(/^#+\s*/, '');
       return t;
     }).join('\n');
@@ -3838,7 +4210,9 @@
     var title = p.title || '제목 미정';
     var coverSrc = coverDataUrl('front', coverImgEl || null, 'image/jpeg', 0.88);
 
-    var lines = (state.manuscript || '').split(/\r?\n/);
+    var msStripped = stripColophons(state.manuscript || '').text;
+    var lines = msStripped.split(/\r?\n/);
+    var chapterMarks = markManuscriptChapterLines(lines);
     var bodyHtml = '';
     var chapterNo = 0;
     var buffer = [];
@@ -3849,10 +4223,10 @@
       buffer = [];
     }
 
-    lines.forEach(function (line) {
+    lines.forEach(function (line, idx) {
       var t = line.trim();
       if (!t) { flush(); return; }
-      if (/^#\s+\S/.test(t) || /^\d+\.\s*(?!\d)/.test(t)) {
+      if (chapterMarks[idx]) {
         flush();
         chapterNo += 1;
         bodyHtml += '<h1 class="ch">' + esc(t.replace(/^#\s+/, '')) + '</h1>\n';
@@ -3945,7 +4319,7 @@
         isbn: c.isbnE || c.isbnP || '',
         rights: rights,
         colophonText: buildColophon(),
-        manuscript: state.manuscript,
+        manuscript: stripColophons(state.manuscript || '').text,
         coverImage: coverSrc ? { dataUrl: coverSrc, ext: 'jpg', mime: 'image/jpeg' } : null
       });
       download(safeFileName('.epub'), res.blob, 'application/epub+zip');
@@ -4042,6 +4416,8 @@
     });
     on(byId('btnGenOutline'), 'click', generateOutline);
     on(byId('btnSampleOutline'), 'click', function () {
+      if (state.outline.length && state.outlineSource !== 'sample' &&
+          !confirm('이미 만든 목차가 있어요. 샘플 목차(4장)로 바꾸면 지금 목차는 사라져요. 계속할까요?')) return;
       fillPlanIfEmpty(readPlan());
       applyOutline(SAMPLE_OUTLINE, 'sample');
       setHint(byId('outlineHint'), '샘플 목차예요. 실제 AI로 만들려면 [AI 연결 설정]에서 무료 Gemini 키를 넣어 주세요.', '');
@@ -4115,10 +4491,18 @@
       e.target.value = '';
     });
     on(byId('btnLoadSample'), 'click', function () {
+      var cur = byId('f_manuscript').value;
+      var hasExisting = !!cur.trim() && cur.trim() !== SAMPLE_MANUSCRIPT.trim();
+      if (hasExisting) {
+        if (!confirm('이미 쓰고 있는 원고가 있어요. 샘플 원고로 바꾸면 지금 원고를 [버전 스냅샷]에 자동 저장한 뒤 샘플로 바꿉니다. 계속할까요?')) return;
+        saveSnapshot(true, '샘플 불러오기 전 자동 저장');
+      }
       byId('f_manuscript').value = SAMPLE_MANUSCRIPT;
       updateManuscriptViews();
       save();
-      toast('샘플 원고를 불러왔어요 · 샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)');
+      toast(hasExisting
+        ? '샘플 원고를 불러왔어요 · 이전 원고는 버전 스냅샷에 자동 저장했어요'
+        : '샘플 원고를 불러왔어요 · 샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)');
     });
     on(byId('btnClearAll'), 'click', function () {
       if (!byId('f_manuscript').value.trim()) { toast('이미 비어 있어요'); return; }
@@ -4417,11 +4801,13 @@
     on(byId('btnCopyIsbnTab3'), 'click', copyIsbnFromEditor);
     on(byId('btnCopyColophon'), 'click', function () { copyText(buildColophon(), '판권지를 복사했어요'); });
     on(byId('btnAppendColophon'), 'click', function () {
-      var ms = byId('f_manuscript').value.replace(/\s+$/, '');
-      byId('f_manuscript').value = (ms ? ms + '\n\n---\n\n' : '') + buildColophon() + '\n';
+      var cur = byId('f_manuscript').value;
+      var had = textHasColophon(cur);
+      var base = stripColophons(cur).text.replace(/\s+$/, '');
+      byId('f_manuscript').value = (base ? base + '\n\n---\n\n' : '') + buildColophon() + '\n';
       updateManuscriptViews();
       save();
-      toast('원고 맨 뒤에 판권지를 붙였어요');
+      toast(had ? '원고 맨 뒤의 판권지를 최신 내용으로 바꿨어요 (중복 없음)' : '원고 맨 뒤에 판권지를 붙였어요');
     });
     on(byId('pubChecklist'), 'change', function (e) {
       var inp = e.target;

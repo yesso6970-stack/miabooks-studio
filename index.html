@@ -731,7 +731,7 @@
                 </div>
                 <div class="barcode" id="pvBarcode">
                   <div class="bars"></div>
-                  ISBN 979-11-00000-00-0
+                  ISBN 979-11-00000-00-7
                 </div>
               </div>
               <div class="cover-spine" id="cbSpine">책 제목</div>
@@ -756,7 +756,7 @@
             <button type="button" class="btn sm block" id="btnDlFrontJpg">앞표지 JPG 따로 받기</button>
           </div>
           <p class="hint" style="margin-top:7px;">
-            펼침표지 PNG는 인쇄용(뒷표지·책등·앞표지 전체), 앞표지 JPG는 유페이퍼·교보·아마존 KDP 전자책 표지용으로 앞표지만 도련 없이 담아요.
+            펼침표지 PNG는 인쇄용 300dpi(뒷표지·책등·앞표지 전체), 앞표지 JPG는 유페이퍼·교보·아마존 KDP 전자책 표지용으로 앞표지만 도련 없이 300dpi로 담아요.
           </p>
         </div>
       </div><!-- /.layout-shell -->
@@ -789,8 +789,8 @@
           </div>
 
           <div class="row2">
-            <div class="field"><label class="lbl" for="k_isbnP">종이책 ISBN</label><input type="text" id="k_isbnP" placeholder="예: 979-11-0000-000-0" autocomplete="off"></div>
-            <div class="field"><label class="lbl" for="k_isbnE">전자책 ISBN</label><input type="text" id="k_isbnE" placeholder="없으면 비워 두세요" autocomplete="off"></div>
+            <div class="field"><label class="lbl" for="k_isbnP">종이책 ISBN</label><input type="text" id="k_isbnP" placeholder="예: 979-11-0000-000-7" autocomplete="off"><p class="field-msg" id="k_isbnPMsg" role="alert" hidden></p></div>
+            <div class="field"><label class="lbl" for="k_isbnE">전자책 ISBN</label><input type="text" id="k_isbnE" placeholder="없으면 비워 두세요" autocomplete="off"><p class="field-msg" id="k_isbnEMsg" role="alert" hidden></p></div>
           </div>
 
           <div class="isbn-apply-bar" id="isbnApplyBar">
@@ -1294,6 +1294,11 @@
       <div class="notice" id="aiModalDesc">
         <span class="ico" aria-hidden="true">🔑</span>
         <span>AI 키는 <b>이 브라우저에만</b> 저장되고, 미아북스 서버로는 보내지 않아요. 공용 컴퓨터에서는 쓰고 나서 [키 삭제]를 눌러 주세요.</span>
+      </div>
+
+      <div class="notice warn" id="aiDataNotice">
+        <span class="ico" aria-hidden="true">📤</span>
+        <span>원고 일부/전체가 선택한 AI 서비스(Google/OpenAI/Anthropic)로 전송됩니다. 특히 Gemini 무료 등급은 서비스 개선에 입력 내용이 사용될 수 있으니 민감한 정보·개인정보는 빼고 사용해 주세요.</span>
       </div>
 
       <div class="row2" style="margin-top:12px;">

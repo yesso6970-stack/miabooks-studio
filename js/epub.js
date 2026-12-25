@@ -187,18 +187,57 @@
 
   /* ------------------------------------------------------------ 원고 해석 */
 
-  var RE_CH = /^(?:#\s+\S|\d+\.\s*(?!\d))/;
+  var RE_CH_WORD = /^제\s*\d+\s*장(?:\s|:|\.|\]|$)/;
+  var RE_CH_EN = /^chapter\s+\d+\b/i;
+  var RE_NUM_ITEM = /^(\d+)\.\s*(?!\d)\S/;
   var RE_SEC = /^(?:#{2,}\s+\S|\d+\.\d+\.?\s*\S)/;
+
+  /**
+   * 줄마다 "이 줄이 장(chapter) 제목인지"를 판정합니다.
+   * - `# 제목`, `제1장 ...`, `Chapter 1 ...` → 항상 장 제목
+   * - `1. 제목` 숫자 줄 → 바로 아래에 같은 번호의 절(`1.1 ...`)이나 본문이 이어질 때만 장 제목.
+   *   `1. 사과` / `2. 배` 처럼 내용 없이 번호만 나열한 목록은 장 경계로 자르지 않습니다.
+   * (js/app.js의 markManuscriptChapterLines와 같은 규칙)
+   */
+  function markChapterHeadLines(lines) {
+    var n = lines.length;
+    var mark = new Array(n);
+    var i;
+    for (i = 0; i < n; i++) mark[i] = false;
+    for (i = 0; i < n; i++) {
+      var t = String(lines[i] == null ? '' : lines[i]).trim();
+      if (!t) continue;
+      if (/^#\s+\S/.test(t) || RE_CH_WORD.test(t) || RE_CH_EN.test(t)) { mark[i] = true; continue; }
+      var m = RE_NUM_ITEM.exec(t);
+      if (!m) continue;
+      var no = m[1];
+      var j = i + 1;
+      while (j < n && !String(lines[j] == null ? '' : lines[j]).trim()) j++;
+      if (j >= n) continue;
+      var next = String(lines[j]).trim();
+      // (1) 같은 번호의 절(1.1 ...)이 이어지면 장 제목
+      if (new RegExp('^' + no + '\\.\\d+\\.?\\s*\\S').test(next)) { mark[i] = true; continue; }
+      // (2) 다음 줄이 또 다른 번호 항목·목록 기호·다른 제목이면 일반 목록으로 봅니다. (1. 사과 / 2. 배)
+      if (RE_NUM_ITEM.test(next)) continue;
+      if (/^(?:[-*•·]\s+|\d+[)\]]\s*\S)/.test(next)) continue;
+      if (/^#\s+\S/.test(next) || RE_CH_WORD.test(next) || RE_CH_EN.test(next)) continue;
+      if (/^#{2,}\s+\S/.test(next) || /^\d+\.\d+\.?\s*\S/.test(next)) continue;
+      // (3) 바로 아래에 본문이 이어지면 장 제목
+      mark[i] = true;
+    }
+    return mark;
+  }
 
   function parseChapters(manuscript) {
     var lines = String(manuscript || '').split(/\r?\n/);
+    var headMark = markChapterHeadLines(lines);
     var chapters = [];
     var cur = null;
 
-    lines.forEach(function (raw) {
+    lines.forEach(function (raw, idx) {
       var t = raw.trim();
       if (!t) { if (cur) cur.lines.push(''); return; }
-      if (RE_CH.test(t)) {
+      if (headMark[idx]) {
         if (cur) chapters.push(cur);
         cur = { title: t.replace(/^#\s+/, '').trim(), lines: [] };
         return;
@@ -226,11 +265,7 @@
         hasText = true;
         return;
       }
-      if (RE_CH.test(t)) {
-        out.push('      <p class="subline">' + xmlEsc(t) + '</p>');
-        hasText = true;
-        return;
-      }
+      // 일반 번호 목록(1. 사과 / 2. 배)은 본문 문단으로 둡니다.
       out.push('      <p>' + xmlEsc(t) + '</p>');
       hasText = true;
     });
@@ -566,6 +601,7 @@
     build: build,
     crc32: crc32,
     zipStore: zipStore,
-    parseChapters: parseChapters
+    parseChapters: parseChapters,
+    markChapterHeadLines: markChapterHeadLines
   };
 })(window);

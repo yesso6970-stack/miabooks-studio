@@ -3185,3 +3185,10 @@ select {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+/* ---------- ISBN 검증 안내 · 내보내기 300dpi 배지 ---------- */
+.field-msg { margin: 5px 0 0; font-size: 11.5px; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.field-msg.err { color: var(--bad); }
+.field-msg.ok { color: var(--ok); }
+input.is-invalid { border-color: var(--bad) !important; background: #FFF7F7; }
+.badge.is-long { height: auto; min-height: 24px; padding: 4px 9px; white-space: normal; line-height: 1.4; text-align: left; border-radius: 10px; max-width: 100%; }
