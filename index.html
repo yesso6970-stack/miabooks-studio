@@ -7,9 +7,9 @@
 <meta name="description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서">
 <meta name="theme-color" content="#FCFAF5">
 <link rel="canonical" href="https://yesso6970-stack.github.io/miabooks-studio/">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225e">
-<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225e">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225e">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225f">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225f">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225f">
 <!-- Open Graph / 링크 미리보기 (카카오톡·페이스북·X) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="미아북스">
@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="미아북스 AI 출판 스튜디오">
 <meta name="twitter:description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서 — 미아북스">
 <meta name="twitter:image" content="https://yesso6970-stack.github.io/miabooks-studio/og-studio.png">
-<link rel="stylesheet" href="styles.css?v=20261225e">
+<link rel="stylesheet" href="styles.css?v=20261225f">
 </head>
 <body>
 
@@ -807,6 +807,7 @@
             <div class="field"><label class="lbl" for="k_isbnP">종이책 ISBN</label><input type="text" id="k_isbnP" placeholder="예: 979-11-0000-000-7" autocomplete="off"><p class="field-msg" id="k_isbnPMsg" role="alert" hidden></p></div>
             <div class="field"><label class="lbl" for="k_isbnE">전자책 ISBN</label><input type="text" id="k_isbnE" placeholder="없으면 비워 두세요" autocomplete="off"><p class="field-msg" id="k_isbnEMsg" role="alert" hidden></p></div>
           </div>
+          <p class="field-msg isbn-same-warn" id="k_isbnSameWarn" role="alert" hidden>⚠️ 종이책과 전자책은 서로 다른 ISBN을 써야 해요.</p>
 
           <div class="isbn-apply-bar" id="isbnApplyBar">
             <a class="btn xs accent isbn-portal-link" id="lnkIsbnPortal" href="https://www.nl.go.kr/seoji/" target="_blank" rel="noopener noreferrer">국립중앙도서관 ISBN 발급 받기 <span class="isbn-portal-arrow" aria-hidden="true">↗</span></a>
@@ -1024,6 +1025,8 @@
           </div>
         </div>
 
+        <p class="pub-isbn-same-warn" id="pubIsbnSameWarn" role="alert" hidden>⚠️ 종이책과 전자책은 서로 다른 ISBN을 써야 해요.</p>
+
         <div class="notice pub-spec-note">
           <span class="ico" aria-hidden="true">💡</span>
           <span>종이책은 도련·여백·책등이 있는 펼침표지+PDF가 필요하고, 전자책은 독자가 폰 글자 크기를 바꾸는 EPUB 3 + 앞표지 이미지가 기준이에요.</span>
@@ -1134,6 +1137,7 @@
               <li>Live 승인 후 A+ 콘텐츠 신청</li>
             </ol>
             <p class="pub-ch-note">종이책 Paperback은 도련 3.2mm · KDP 6×9 판형을 3번에서 고르면 표준값이 자동으로 맞춰져요.</p>
+            <p class="pub-kdp-lang-warn" id="pubKdpLangWarn" role="note" hidden>⚠️ 한국어(ko)는 현재 Amazon KDP 공식 지원 언어 목록에 포함되지 않아요 (2026-12-25 기준, 등록 전 공식 목록 재확인 권장). 국내 전자책 내보내기는 그대로 정상 작동합니다.</p>
             <div class="pub-ch-checks">
               <label class="pub-check"><input type="checkbox" data-pub-chk="kdp_prep"><span>KDP 준비</span></label>
               <label class="pub-check"><input type="checkbox" data-pub-chk="kdp_submit"><span>KDP 제출</span></label>
@@ -1180,7 +1184,7 @@
           1~4번에서 입력한 제목·지은이·ISBN·뒷표지 소개글·목차를 그대로 모아 보여 줘요. 유통 사이트의 ‘책 소개’ · ‘목차’ 칸에 붙여 넣으세요.
         </p>
         <pre class="pub-meta-preview" id="pubMetaPreview" aria-live="polite"></pre>
-        <p class="hint pub-toc-note" id="pubTocNote">※ 등록용 목차는 실제 내보낸 EPUB/원고 목차와 일치하는지 최종 확인해 주세요.</p>
+        <p class="hint pub-toc-note" id="pubTocNote"><span class="pub-toc-mismatch" id="pubTocMismatchWarn" role="alert" hidden>⚠️ 기획 목차와 실제 원고 목차가 달라요. 등록 문구에는 실제 원고 목차를 우선 넣었어요.</span><span>※ 등록용 목차는 실제 내보낸 EPUB/원고 목차와 일치하는지 최종 확인해 주세요.</span></p>
         <div class="btn-row">
           <button type="button" class="btn primary sm" id="btnPubCopyAll">전체 등록 정보 복사</button>
           <button type="button" class="btn sm" id="btnPubCopyDesc">책 소개글만 복사</button>
@@ -1488,8 +1492,8 @@
   <div style="padding:20px;text-align:center;">이 편집기는 자바스크립트가 필요해요. 브라우저 설정에서 자바스크립트를 켜 주세요.</div>
 </noscript>
 
-<script src="js/aiClient.js?v=20261225e"></script>
-<script src="js/epub.js?v=20261225e"></script>
-<script src="js/app.js?v=20261225e"></script>
+<script src="js/aiClient.js?v=20261225f"></script>
+<script src="js/epub.js?v=20261225f"></script>
+<script src="js/app.js?v=20261225f"></script>
 </body>
 </html>

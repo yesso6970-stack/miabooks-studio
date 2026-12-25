@@ -4001,6 +4001,8 @@
     byId('colophonOut').textContent = buildColophon();
     renderIsbnFieldMsg('k_isbnP', byId('k_isbnPMsg'));
     renderIsbnFieldMsg('k_isbnE', byId('k_isbnEMsg'));
+    var sameWarn = byId('k_isbnSameWarn');
+    if (sameWarn) sameWarn.hidden = !sameIsbnPair(byId('k_isbnP') ? byId('k_isbnP').value : '', byId('k_isbnE') ? byId('k_isbnE').value : '');
   }
 
   /** 3번 바코드 위치 옆 안내 → 4번 판권지·출간의 ISBN 칸으로 이동해 바로 입력하게 합니다. */
@@ -4072,7 +4074,8 @@
 
   var PUB_CHECK_KEYS = ['bookk_prep', 'bookk_submit', 'upaper_prep', 'upaper_submit', 'kdp_prep', 'kdp_submit', 'nl_done'];
 
-  function publishChapters() {
+  /** 1번 기획의 목차(state.outline) */
+  function planningChapters() {
     var list = [];
     if (state.outline && state.outline.length) {
       state.outline.forEach(function (ch, i) {
@@ -4081,8 +4084,13 @@
           sections: (ch.sections || []).map(function (s) { return String((s && s.title) || '').trim(); }).filter(Boolean)
         });
       });
-      return list;
     }
+    return list;
+  }
+
+  /** 2번 원고에서 실제로 읽어 낸 목차 */
+  function manuscriptChapters() {
+    var list = [];
     var cur = null;
     var msLines = String(state.manuscript || '').split(/\r?\n/);
     var marks = markManuscriptChapterLines(msLines);
@@ -4097,6 +4105,45 @@
       }
     });
     return list;
+  }
+
+  /** 6번 등록 문구·[목차만 복사]용 목차 — 실제 원고 목차를 먼저 쓰고, 원고에 장 제목이 없을 때만 기획 목차를 씁니다. */
+  function publishChapters() {
+    var ms = manuscriptChapters();
+    if (ms.length) return ms;
+    return planningChapters();
+  }
+
+  /** 목차 비교용 제목 정규화 — `#`, 앞 번호(`1.` · `1.1.`), 공백 차이는 같은 제목으로 봅니다. */
+  function normTocTitle(s) {
+    return String(s == null ? '' : s).trim()
+      .replace(/^#+\s*/, '')
+      .replace(/^\d+(?:\.\d+)*\.?\s*/, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+  }
+
+  function tocSignature(list) {
+    return list.map(function (ch) {
+      return normTocTitle(ch.title) + ' {' + (ch.sections || []).map(normTocTitle).join(' / ') + '}';
+    }).join('\n');
+  }
+
+  /** 기획 목차와 실제 원고 목차가 둘 다 있고 서로 다르면 true */
+  function hasTocMismatch() {
+    var plan = planningChapters();
+    var ms = manuscriptChapters();
+    if (!plan.length || !ms.length) return false;
+    return tocSignature(plan) !== tocSignature(ms);
+  }
+
+  /** 종이책·전자책 ISBN이 둘 다 유효한데 숫자가 같으면 true (서로 다른 ISBN을 써야 함) */
+  function sameIsbnPair(pVal, eVal) {
+    var a = String(pVal == null ? '' : pVal).trim();
+    var b = String(eVal == null ? '' : eVal).trim();
+    if (!a || !b) return false;
+    if (!isValidIsbn13(a) || !isValidIsbn13(b)) return false;
+    return isbnDigits(a) === isbnDigits(b);
   }
 
   function buildBookDesc() {
@@ -4273,6 +4320,21 @@
     // ----- 등록용 책 정보 미리보기
     var prev = byId('pubMetaPreview');
     if (prev) prev.textContent = buildPublishMeta();
+
+    // ----- 기획 목차 ↔ 실제 원고 목차 불일치 경고
+    var tocWarn = byId('pubTocMismatchWarn');
+    if (tocWarn) tocWarn.hidden = !hasTocMismatch();
+
+    // ----- 한국어(ko) 선택 시 Amazon KDP 언어 안내 경고
+    var kdpWarn = byId('pubKdpLangWarn');
+    if (kdpWarn) {
+      var curLang = String(byId('f_lang') ? byId('f_lang').value : (p.lang || 'ko')) || 'ko';
+      kdpWarn.hidden = curLang !== 'ko';
+    }
+
+    // ----- 종이책·전자책 동일 ISBN 경고
+    var sameIsbnWarn = byId('pubIsbnSameWarn');
+    if (sameIsbnWarn) sameIsbnWarn.hidden = !sameIsbnPair(c.isbnP, c.isbnE);
   }
 
   function jumpFromPublish(target) {

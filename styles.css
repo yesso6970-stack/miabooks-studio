@@ -2780,6 +2780,46 @@ select {
   font-weight: 700;
 }
 
+.pub-toc-mismatch {
+  display: block;
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: #6D5010;
+  font-weight: 700;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.pub-toc-mismatch[hidden] { display: none; }
+
+.pub-isbn-same-warn,
+.pub-kdp-lang-warn {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: #6D5010;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.pub-isbn-same-warn[hidden],
+.pub-kdp-lang-warn[hidden] { display: none; }
+
+.isbn-same-warn {
+  margin: 6px 0 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: #6D5010;
+  font-weight: 700;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.isbn-same-warn[hidden] { display: none; }
+
 /* =========================================================
    푸터 약관 링크 · 약관/정책 모달
    ========================================================= */
