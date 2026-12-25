@@ -211,6 +211,14 @@
       var m = RE_NUM_ITEM.exec(t);
       if (!m) continue;
       var no = m[1];
+      // (0) 바로 위(빈 줄 제외 직전 비공백 줄)가 (N-1). 번호 목록 항목이면 이 줄도 목록의 연속입니다.
+      //     "1. 사과 / 2. 배 / (빈 줄) / 오늘은 기분이 좋다." 에서 '2. 배'가 장 제목으로 잘못 잡히지 않게 합니다.
+      var k = i - 1;
+      while (k >= 0 && !String(lines[k] == null ? '' : lines[k]).trim()) k--;
+      if (k >= 0) {
+        var pm = RE_NUM_ITEM.exec(String(lines[k]).trim());
+        if (pm && parseInt(pm[1], 10) === parseInt(no, 10) - 1) continue;
+      }
       var j = i + 1;
       while (j < n && !String(lines[j] == null ? '' : lines[j]).trim()) j++;
       if (j >= n) continue;
@@ -275,18 +283,26 @@
 
   /* ------------------------------------------------------------ XHTML 문서들 */
 
-  var XHTML_NS = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ko" lang="ko"';
+  var XHTML_NS = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"';
 
-  function head(title) {
+  /** 책 언어(ko·en·ja·de…)에 맞춘 <html> 시작 태그 */
+  function xhtmlOpen(lang) {
+    var lg = xmlEsc(lang || 'ko');
+    return '<html ' + XHTML_NS + ' xml:lang="' + lg + '" lang="' + lg + '">';
+  }
+
+  /** XHTML <head>. cssHref 는 이 문서에서 CSS 파일까지의 상대 경로입니다.
+   *  OEBPS/text/*.xhtml → "../css/style.css", OEBPS/nav.xhtml → "css/style.css" */
+  function head(title, cssHref) {
     return '<head>\n    <meta charset="utf-8"/>\n    <title>' + xmlEsc(title) + '</title>\n' +
-      '    <link rel="stylesheet" type="text/css" href="../css/style.css"/>\n  </head>';
+      '    <link rel="stylesheet" type="text/css" href="' + xmlEsc(cssHref || '../css/style.css') + '"/>\n  </head>';
   }
 
   function coverXhtml(b, coverHref) {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
-      '<html ' + XHTML_NS + '>',
+      xhtmlOpen(b.lang),
       '  ' + head('표지'),
       '  <body class="cover-body">',
       '    <section class="cover" epub:type="cover">',
@@ -301,7 +317,7 @@
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
-      '<html ' + XHTML_NS + '>',
+      xhtmlOpen(b.lang),
       '  ' + head(b.title || '제목 미정'),
       '  <body>',
       '    <section class="titlepage" epub:type="titlepage">',
@@ -325,7 +341,7 @@
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
-      '<html ' + XHTML_NS + '>',
+      xhtmlOpen(b.lang),
       '  ' + head('판권'),
       '  <body>',
       '    <section class="colophon" epub:type="copyright-page">',
@@ -337,11 +353,11 @@
     ].join('\n');
   }
 
-  function chapterXhtml(ch, docTitle) {
+  function chapterXhtml(ch, docTitle, lang) {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
-      '<html ' + XHTML_NS + '>',
+      xhtmlOpen(lang),
       '  ' + head(ch.title + ' — ' + docTitle),
       '  <body>',
       '    <section class="chapter" epub:type="chapter">',
@@ -363,8 +379,8 @@
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<!DOCTYPE html>',
-      '<html ' + XHTML_NS + '>',
-      '  ' + head('목차'),
+      xhtmlOpen(b.lang),
+      '  ' + head('목차', 'css/style.css'),
       '  <body>',
       '    <nav epub:type="toc" id="toc" role="doc-toc">',
       '      <h1>목차</h1>',
@@ -413,11 +429,12 @@
         '    </navPoint>'
       );
     });
+    var bookId = b.isbn ? b.isbn : ('urn:uuid:' + uid);
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="ko">',
+      '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="' + xmlEsc(b.lang) + '">',
       '  <head>',
-      '    <meta name="dtb:uid" content="' + xmlEsc(uid) + '"/>',
+      '    <meta name="dtb:uid" content="' + xmlEsc(bookId) + '"/>',
       '    <meta name="dtb:depth" content="1"/>',
       '    <meta name="dtb:totalPageCount" content="0"/>',
       '    <meta name="dtb:maxPageNumber" content="0"/>',
@@ -452,17 +469,19 @@
       spine.push('    <itemref idref="' + id + '"/>');
     });
 
+    // EPUB 3 식별자: 전자책 ISBN이 있으면 그것만, 없으면 urn:uuid:… 를 씁니다.
+    // (종이책 ISBN은 EPUB에 넣지 않습니다 — app.js에서 전자책 ISBN만 넘깁니다.)
+    var bookId = b.isbn ? b.isbn : ('urn:uuid:' + uid);
     var meta = [
-      '    <dc:identifier id="pub-id">urn:uuid:' + xmlEsc(uid) + '</dc:identifier>'
+      '    <dc:identifier id="pub-id">' + xmlEsc(bookId) + '</dc:identifier>'
     ];
-    if (b.isbn) meta.push('    <dc:identifier id="isbn">' + xmlEsc(b.isbn) + '</dc:identifier>');
     meta.push('    <dc:title id="main-title">' + xmlEsc(b.title || '제목 미정') + '</dc:title>');
     if (b.sub) {
       meta.push('    <dc:title id="subtitle">' + xmlEsc(b.sub) + '</dc:title>');
       meta.push('    <meta refines="#subtitle" property="title-type">subtitle</meta>');
     }
     if (b.author) meta.push('    <dc:creator id="creator">' + xmlEsc(b.author) + '</dc:creator>');
-    meta.push('    <dc:language>ko</dc:language>');
+    meta.push('    <dc:language>' + xmlEsc(b.lang) + '</dc:language>');
     meta.push('    <dc:publisher>' + xmlEsc(b.publisher || '미아북스') + '</dc:publisher>');
     meta.push('    <dc:date>' + xmlEsc(b.date) + '</dc:date>');
     meta.push('    <dc:rights>' + xmlEsc(b.rights) + '</dc:rights>');
@@ -472,7 +491,7 @@
 
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
-      '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="ko">',
+      '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id" xml:lang="' + xmlEsc(b.lang) + '">',
       '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
       meta.join('\n'),
       '  </metadata>',
@@ -530,6 +549,10 @@
       description: String(opts.description || '').trim(),
       date: /^\d{4}-\d{2}-\d{2}$/.test(opts.date || '') ? opts.date : isoDate(now),
       isbn: String(opts.isbn || '').replace(/[^0-9Xx\-]/g, '').trim(),
+      lang: (function (v) {
+        var s = String(v || '').trim();
+        return /^[a-zA-Z]{2,3}(?:-[A-Za-z0-9]{2,8})?$/.test(s) ? s : 'ko';
+      })(opts.language),
       rights: String(opts.rights || '').trim() || '© ' + now.getFullYear() + ' ' + (opts.author || '지은이') + '. All rights reserved. 무단 복제·배포·상업적 이용·AI 학습을 금지합니다.',
       modified: isoStamp(now),
       colophonText: opts.colophonText || ''
@@ -581,7 +604,7 @@
     chapters.forEach(function (ch, i) {
       files.push({
         name: 'OEBPS/text/ch' + String(i + 1).padStart(3, '0') + '.xhtml',
-        data: enc(chapterXhtml(ch, docTitle))
+        data: enc(chapterXhtml(ch, docTitle, b.lang))
       });
     });
 

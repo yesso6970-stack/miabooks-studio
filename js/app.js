@@ -169,6 +169,7 @@
       plan: {
         title: '', sub: '', author: '', publisher: '미아북스',
         genre: '실용서', tone: '친근한 구어체', chapters: 6,
+        lang: 'ko',
         reader: '', targetPages: 160, keywords: '', note: '', styleMemo: ''
       },
       outline: [],
@@ -558,7 +559,7 @@
 
   var PLAN_FIELDS = {
     f_title: 'title', f_sub: 'sub', f_author: 'author', f_publisher: 'publisher',
-    f_genre: 'genre', f_tone: 'tone', f_chapters: 'chapters', f_reader: 'reader',
+    f_genre: 'genre', f_tone: 'tone', f_chapters: 'chapters', f_lang: 'lang', f_reader: 'reader',
     f_targetPages: 'targetPages', f_keywords: 'keywords', f_note: 'note', f_styleMemo: 'styleMemo'
   };
 
@@ -581,6 +582,7 @@
     p.genre = byId('f_genre').value;
     p.tone = byId('f_tone').value;
     p.chapters = clamp(Math.round(num(byId('f_chapters').value, 6)), 2, 20);
+    p.lang = byId('f_lang') ? String(byId('f_lang').value || 'ko') : (p.lang || 'ko');
     p.reader = byId('f_reader').value.trim();
     p.targetPages = clamp(Math.round(num(byId('f_targetPages').value, 160)), 20, 800);
     p.keywords = byId('f_keywords').value.trim();
@@ -1092,6 +1094,14 @@
       var m = RE_NUM_ITEM.exec(t);
       if (!m) continue;
       var no = m[1];
+      // (0) 바로 위(빈 줄 제외 직전 비공백 줄)가 (N-1). 번호 목록 항목이면 이 줄도 목록의 연속입니다.
+      //     "1. 사과 / 2. 배 / (빈 줄) / 오늘은 기분이 좋다." 에서 '2. 배'가 장 제목으로 잘못 잡히지 않게 합니다.
+      var k = i - 1;
+      while (k >= 0 && !String(lines[k] == null ? '' : lines[k]).trim()) k--;
+      if (k >= 0) {
+        var pm = RE_NUM_ITEM.exec(String(lines[k]).trim());
+        if (pm && parseInt(pm[1], 10) === parseInt(no, 10) - 1) continue;
+      }
       var j = i + 1;
       while (j < n && !String(lines[j] == null ? '' : lines[j]).trim()) j++;
       if (j >= n) continue;
@@ -2518,6 +2528,11 @@
 
     byId('f_manuscript').value = out;
     state.manuscript = out;
+    // 되돌리기를 정확히 하기 위해 바뀐 자리마다 전후 문맥(앞뒤 20자)을 함께 저장합니다.
+    spans.forEach(function (sp) {
+      sp.prefix = out.slice(Math.max(0, sp.start - UNDO_CONTEXT), sp.start);
+      sp.suffix = out.slice(sp.end, sp.end + UNDO_CONTEXT);
+    });
     s.applied = {
       idx: spans[0].start,
       from: to,            // 지금 원고에 들어가 있는 글자(되돌릴 때 지울 글자)
@@ -2533,6 +2548,20 @@
     return true;
   }
 
+  var UNDO_CONTEXT = 20; // 되돌리기용 앞뒤 문맥 글자 수
+
+  /** 전후 문맥(prefix + 찾을 글자 + suffix)이 일치하는 모든 위치(찾을 글자의 시작 위치)를 돌려줍니다. */
+  function findContextStarts(text, needle, prefixLen) {
+    var out = [];
+    if (!needle) return out;
+    var at = text.indexOf(needle);
+    while (at >= 0) {
+      out.push(at + prefixLen);
+      at = text.indexOf(needle, at + 1);
+    }
+    return out;
+  }
+
   function undoAccept(s) {
     if (!s.applied) return false;
     var ap = s.applied;
@@ -2542,37 +2571,79 @@
     if (!from) return false;
 
     var newText = null;
+    var undoSpans = [];
 
     // 1) 수락 직후 원고 그대로면 → 그때 저장해 둔 이전 원고 스냅샷으로 100% 원복 ("금새 일어났다. 금세 웃었다.")
     if (typeof ap.beforeText === 'string' && typeof ap.afterText === 'string' && ms === ap.afterText) {
       newText = ap.beforeText;
     }
 
-    // 2) 그 사이 다른 편집이 있었다면 → 이 제안이 바꾼 자리(span)만 정확히 원래 글자로 되돌립니다.
+    // 2) 그 사이 다른 편집이 있었다면(글을 앞에 끼워 넣었다면) → 바뀐 자리의 전후 문맥이
+    //    일치하는 유일한 위치를 찾아 그 자리만 정확히 원래 글자로 되돌립니다.
+    if (newText == null && Array.isArray(ap.spans) && ap.spans.length) {
+      var located = [];
+      var seen = {};
+      var allFound = true;
+      ap.spans.forEach(function (sp) {
+        var pf = typeof sp.prefix === 'string' ? sp.prefix : '';
+        var sf = typeof sp.suffix === 'string' ? sp.suffix : '';
+        if (!pf && !sf) { allFound = false; return; }
+        var cands = findContextStarts(ms, pf + from + sf, pf.length);
+        // 같은 문맥이 여러 곳이면, 저장해 둔 위치와 정확히 같은 후보가 딱 하나 있을 때만 고릅니다.
+        if (cands.length > 1) {
+          var exact = cands.filter(function (p) { return p === sp.start; });
+          cands = exact.length === 1 ? exact : [];
+        }
+        if (cands.length !== 1 || seen[cands[0]]) { allFound = false; return; }
+        seen[cands[0]] = 1;
+        located.push({ start: cands[0], end: cands[0] + from.length });
+      });
+      if (allFound && located.length === ap.spans.length) {
+        located.sort(function (a, b) { return a.start - b.start; });
+        var t = ms;
+        for (var i = located.length - 1; i >= 0; i--) {
+          t = t.slice(0, located[i].start) + to + t.slice(located[i].end);
+        }
+        newText = t;
+        undoSpans = located;
+      }
+    }
+
+    // 3) 문맥으로 못 찾았다면 → 저장해 둔 spans 위치가 아직 정확한지(그 자리에 바뀐 글자가 그대로 있는지) 재확인
     if (newText == null && Array.isArray(ap.spans) && ap.spans.length) {
       var spans = ap.spans.slice().sort(function (a, b) { return b.start - a.start; });
       var allMatch = spans.every(function (sp) {
         return sp.start >= 0 && sp.end <= ms.length && ms.substr(sp.start, sp.end - sp.start) === from;
       });
       if (allMatch) {
-        var t = ms;
-        spans.forEach(function (sp) { t = t.slice(0, sp.start) + to + t.slice(sp.end); });
-        newText = t;
+        var t2 = ms;
+        spans.forEach(function (sp) { t2 = t2.slice(0, sp.start) + to + t2.slice(sp.end); });
+        newText = t2;
+        undoSpans = ap.spans.map(function (sp) { return { start: sp.start, end: sp.end }; });
       }
     }
 
-    // 3) 위치 기록이 없는 예전 저장본은 한 곳만 되돌립니다.
+    // 4) 위치 기록조차 없는 아주 예전 저장본은 한 곳만 되돌립니다.
     if (newText == null && typeof ap.idx === 'number') {
       var at = ap.idx;
       if (ms.substr(at, from.length) !== from) at = findOccurrenceNear(ms, from, at);
-      if (at >= 0) newText = ms.slice(0, at) + to + ms.slice(at + from.length);
+      if (at >= 0) {
+        newText = ms.slice(0, at) + to + ms.slice(at + from.length);
+        undoSpans = [{ start: at, end: at + from.length }];
+      }
     }
 
+    // 5) 전후 문맥도, 위치도 맞지 않아 어디를 되돌려야 할지 모호하면 → 안전하게 원복 불가(false)
     if (newText == null) return false;
 
-    var undoSpans = Array.isArray(ap.spans) && ap.spans.length
-      ? ap.spans.slice().sort(function (a, b) { return a.start - b.start; })
-      : [{ start: ap.idx || 0, end: (ap.idx || 0) + from.length }];
+    if (!undoSpans.length) {
+      undoSpans = Array.isArray(ap.spans) && ap.spans.length
+        ? ap.spans.slice().sort(function (a, b) { return a.start - b.start; })
+        : [{ start: ap.idx || 0, end: (ap.idx || 0) + from.length }];
+    } else {
+      undoSpans = undoSpans.slice().sort(function (a, b) { return a.start - b.start; });
+    }
+
     byId('f_manuscript').value = newText;
     state.manuscript = newText;
     shiftSuggestionsAfterUndo(s, undoSpans, from.length, to.length);
@@ -3532,19 +3603,35 @@
     } catch (e) { return u8; }
   }
 
-  /** JPEG의 JFIF APP0 헤더에 300dpi 해상도(units=1, 300×300)를 기록합니다. */
+  /** JPEG의 JFIF APP0 헤더에 300dpi 해상도(units=1, 300×300)를 기록합니다.
+   *  이미 들어 있는 JFIF APP0 세그먼트(FF E0 … "JFIF\0")의 해상도 바이트를
+   *  제자리에서(in-place) 바꿉니다. APP0를 앞에 또 끼워 넣지 않습니다. */
   function jpegWithDpi(u8, dpi) {
     try {
       if (!u8 || u8.length < 4 || u8[0] !== 0xFF || u8[1] !== 0xD8) return u8;
-      if (u8[2] === 0xFF && u8[3] === 0xE0 && u8[4] === 0x4A && u8[5] === 0x46 && u8[6] === 0x49 && u8[7] === 0x46) {
-        var out = new Uint8Array(u8);
-        var dv = new DataView(out.buffer);
-        out[11] = 1; // dots per inch
-        dv.setUint16(12, dpi);
-        dv.setUint16(14, dpi);
-        return out;
+      // SOI(FF D8) 뒤의 세그먼트를 차례로 보며 "JFIF\0" APP0를 찾습니다.
+      var pos = 2;
+      while (pos + 4 <= u8.length) {
+        if (u8[pos] !== 0xFF) break;
+        var marker = u8[pos + 1];
+        if (marker === 0xFF) { pos += 1; continue; }
+        if (marker === 0xD8 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { pos += 2; continue; }
+        if (marker === 0xDA || marker === 0xD9) break;
+        var segLen = (u8[pos + 2] << 8) | u8[pos + 3];
+        if (segLen < 2) break;
+        if (marker === 0xE0 && segLen >= 16 &&
+            u8[pos + 4] === 0x4A && u8[pos + 5] === 0x46 && u8[pos + 6] === 0x49 &&
+            u8[pos + 7] === 0x46 && u8[pos + 8] === 0x00) {
+          var out = new Uint8Array(u8);
+          var dv = new DataView(out.buffer, out.byteOffset, out.byteLength);
+          out[pos + 11] = 1;            // density units: 1 = dots per inch
+          dv.setUint16(pos + 12, dpi);  // Xdensity (big-endian)
+          dv.setUint16(pos + 14, dpi);  // Ydensity (big-endian)
+          return out;
+        }
+        pos += 2 + segLen;
       }
-      // APP0가 없으면 SOI(FF D8) 바로 뒤에 JFIF APP0 18바이트를 끼워 넣습니다.
+      // JFIF APP0가 없을 때만 SOI(FF D8) 바로 뒤에 JFIF APP0 18바이트를 끼워 넣습니다.
       var app0 = new Uint8Array([
         0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00,
         0x01, 0x01, 0x01, (dpi >> 8) & 255, dpi & 255, (dpi >> 8) & 255, dpi & 255, 0x00, 0x00
@@ -4316,7 +4403,8 @@
         genre: p.genre,
         description: state.layout.backText || '',
         date: c.date,
-        isbn: c.isbnE || c.isbnP || '',
+        isbn: c.isbnE || '',
+        language: p.lang || 'ko',
         rights: rights,
         colophonText: buildColophon(),
         manuscript: stripColophons(state.manuscript || '').text,
