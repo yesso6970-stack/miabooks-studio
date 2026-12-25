@@ -5,6 +5,17 @@
 **사용자 본인의 AI 키(BYOK)** 로 실제 교정·초안·빠른 다듬기를 돌립니다.
 서버도, API 비용도 0원입니다.
 
+## 2026-12-25 (j) — 💡 AI 연결 설정 모달 「API 키가 뭐예요?」 초보자 안내 + 번호 그림(PC·폰)
+
+| # | 기능 | 위치 |
+| --- | --- | --- |
+| 1 | **초보자 안내 박스(`.guide-intro`)** — `[AI 연결 설정]` 모달의 `#geminiGuide` 맨 위에 `💡 API 키가 뭐예요?` — 「구글 AI 비서를 내 책 만들기에 부를 때 쓰는 '무료 출입증'」이라는 쉬운 설명 + 「표지·판권지·PDF 전자책 완성기만 쓰실 때는 API 키가 없어도 그대로 쓰실 수 있어요.」 (따뜻한 연한 크림 배경·둥근 모서리·14px·줄간격 1.65) | `index.html`, `styles.css` |
+| 2 | **PC 안내 한 줄(`.guide-pc-tip`)** — 바로 아래 `💡 첫 연결은 PC(노트북)로 하시면 버튼이 크고 훨씬 쉬워요!` | `index.html`, `styles.css` |
+| 3 | **PC 화면 안내 그림(`.guide-shot-pc`)** — `assets/guide-gemini-key-pc.jpg`(1916×906, 145,057 bytes)를 크게 먼저 표시. 실제 Google AI Studio PC 한글 화면에 ① 먼저 닫기(쿠키 창) ② 키 없으면 여기(API 키 만들기) ③ 무료 확인 ($·결제설정 X) ④ 복사 버튼 번호 뱃지·테두리·화살표를 그렸고, 키 끝자리·프로젝트 이름·프로젝트 ID·생성일은 불투명 박스(`…XXXX`, `예시 프로젝트`, `예시 프로젝트 ID`, `YYYY. MM. DD.`)로 완전히 가림 | `assets/guide-gemini-key-pc.jpg`, `index.html` |
+| 4 | **폰 화면 안내 그림(`.guide-shot`)** — PC 그림 아래 `📱 폰 화면으로 보기 (같은 내용 · 그림)` 접는 `<details>` 안에 `assets/guide-gemini-key.jpg`(838×1730, 151,584 bytes). 실제 Google AI Studio 모바일 한글 화면(상태바·브라우저 바 잘라 냄)에 같은 ①~④ 번호 뱃지를 그렸고, 키 끝자리 2개(`…luag`·`…e4uw`)·프로젝트 ID(`gen-lang-client-…`)·생성일(`2026. 6. 21.`)은 불투명 박스로 완전히 가림 | `assets/guide-gemini-key.jpg`, `index.html` |
+| 5 | **두 갈래 초보자 단계 안내** — `🌱 키가 처음인 분 (0개)` 5단계(무료 키 발급 페이지 열기 → 파란 쿠키 창 [나중에]/[동의함] → [API 키 만들기] → [키 만들기] → `무료 등급` 확인·겹친 네모 2개 복사, 그림 ①~④ 표시) / `🔑 이미 키가 있는 분`(③ 무료 등급 확인 → ④ 복사 아이콘만) / `✅ 마지막`(API 키 칸에 붙여넣기 → [저장] → [연결 테스트] → 초록색 연결 성공) | `index.html`, `styles.css` |
+| 6 | 캐시 버스팅 `?v=20261225i` → `?v=20261225j` (index.html 12곳: 파비콘 3·apple-touch-icon·styles.css·license.js·aiClient.js·epub.js·pdf-lib.min.js·pdfmaker.js·app.js·안내 그림 2). 다른 기능·JS·잠금·PDF 완성기·유페이퍼·KDP·ISBN 로직은 변경 없음 | `index.html` |
+
 ## 2026-12-25 (i) — 📄 PDF 전자책 완성기 (5번 내보내기 · 100% 브라우저 안에서 처리)
 
 | # | 기능 | 위치 |
