@@ -7,6 +7,12 @@
   'use strict';
 
   var AI = window.AIClient;
+  var LIC = window.StudioLicense;
+
+  // 이용권 코드 잠금 (js/license.js): 없으면 모달을 열고 false — 실제 AI 실행·파일 내려받기만 잠급니다.
+  function requireLicense(feature) {
+    return LIC ? LIC.require(feature) : true;
+  }
 
   /* ------------------------------------------------------------- 도우미 */
 
@@ -783,6 +789,7 @@
   var OUTLINE_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 기획 편집자입니다. 책 기획을 받아 실제로 쓸 수 있는 목차를 설계하고, 요청한 JSON만 출력합니다.';
 
   async function generateOutline() {
+    if (!requireLicense('AI 목차 자동 생성')) return;
     var plan = readPlan();
     if (!plan.title) {
       toast('책 제목을 먼저 넣어 주세요', true);
@@ -924,6 +931,7 @@
   var DRAFT_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 대필 작가입니다. 지은이의 문체와 독자 눈높이에 맞춰, 실제로 책에 실을 수 있는 원고를 씁니다. 설명이나 머리말 없이 본문만 출력합니다.';
 
   async function draftChapter(i) {
+    if (!requireLicense('AI 초안 바로 쓰기')) return;
     var ch = state.outline[i];
     if (!ch) return;
     var plan = readPlan();
@@ -1618,6 +1626,7 @@
 
   async function runQuickAction(action) {
     if (quickBusy) return;
+    if (!requireLicense('AI 빠른 다듬기')) return;
     var def = QUICK_ACTIONS[action];
     if (!def) return;
     var target = resolveQuickTarget();
@@ -1973,6 +1982,7 @@
   var PROOF_SYSTEM = '당신은 20년 경력의 한국어 출판 교열자입니다. 지은이의 문체를 지키면서 최소한만 고치고, 요청한 JSON 배열 하나만 출력합니다.';
 
   async function runAIProof() {
+    if (!requireLicense('AI 자동 교정·첨삭 받기')) return;
     var scope = getScope();
     if (!scope) { toast('원고가 비어 있어요. 먼저 원고를 넣어 주세요.', true); return; }
     if (scope.error) { toast(scope.error, true); return; }
@@ -2755,6 +2765,10 @@
     B5: {
       w: 182, h: 257, label: 'B5 (182×257mm)', name: 'B5',
       standard: { fontSize: 11, lineH: 1.7, mIn: 22, mOut: 18, mTop: 20, mBot: 20, bleed: 3 }
+    },
+    A4: {
+      w: 210, h: 297, label: 'A4 (210×297mm)', name: 'A4',
+      standard: { fontSize: 11, lineH: 1.7, mIn: 22, mOut: 20, mTop: 20, mBot: 20, bleed: 3 }
     },
     SQ: {
       w: 200, h: 200, label: '정방형 (200×200mm)', name: '정방형',
@@ -3694,6 +3708,7 @@
   }
 
   function exportCoverPng() {
+    if (!requireLicense('펼침표지 PNG로 받기')) return;
     readLayout();
     readPlan();
     readColophon();
@@ -3717,6 +3732,7 @@
 
   /** 전자책 표지용 앞표지 JPG (앞표지만 · 도련 없음 · 재단 판형 비율 · 300dpi) */
   function exportFrontCoverJpg() {
+    if (!requireLicense('앞표지 JPG 따로 받기')) return;
     readLayout();
     readPlan();
     readColophon();
@@ -3777,6 +3793,7 @@
   var COVER_SYSTEM = '당신은 대한민국 1인 출판사 미아북스의 북디자이너 겸 카피라이터입니다. 책에 어울리는 담백하고 신뢰감 있는 표지 컨셉과 소개글을 쓰고, 요청한 JSON만 출력합니다.';
 
   async function generateCoverConcept() {
+    if (!requireLicense('AI 표지 컨셉·뒷표지 소개글 만들기')) return;
     readPlan();
     if (!state.plan.title) { toast('책 제목을 먼저 넣어 주세요', true); switchTab('plan'); byId('f_title').focus(); return; }
     if (!AI.hasKey()) {
@@ -4475,6 +4492,7 @@
   /* ------------------------------------------------------------- EPUB 3 내보내기 */
 
   function exportEpub() {
+    if (!requireLicense('전자책 EPUB 3 받기')) return;
     readPlan();
     readLayout();
     readColophon();
@@ -5014,14 +5032,17 @@
     // 5번
     on(byId('btnDlEpub'), 'click', exportEpub);
     on(byId('btnDlTxt'), 'click', function () {
+      if (!requireLicense('원고 텍스트(.txt) 받기')) return;
       download(safeFileName('.txt'), manuscriptToPlain(), 'text/plain;charset=utf-8');
       toast('TXT 파일로 내려받았어요');
     });
     on(byId('btnDlMd'), 'click', function () {
+      if (!requireLicense('마크다운(.md) 받기')) return;
       download(safeFileName('.md'), manuscriptToMarkdown(), 'text/markdown;charset=utf-8');
       toast('Markdown 파일로 내려받았어요');
     });
     on(byId('btnDlHtml'), 'click', function () {
+      if (!requireLicense('인쇄·PDF 저장용 HTML 받기')) return;
       readLayout();
       loadCoverImageEl(state.layout.coverImage, function (img) {
         download(safeFileName('_인쇄용.html'), buildPrintHtml(img), 'text/html;charset=utf-8');
@@ -5029,6 +5050,7 @@
       });
     });
     on(byId('btnSaveProject'), 'click', function () {
+      if (!requireLicense('프로젝트 파일(.json) 저장')) return;
       var data = serializeProject();
       download(safeFileName('_프로젝트.json'), JSON.stringify(data, null, 2), 'application/json;charset=utf-8');
       save(true);

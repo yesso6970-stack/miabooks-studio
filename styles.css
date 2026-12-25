@@ -3238,3 +3238,97 @@ select {
 .field-msg.ok { color: var(--ok); }
 input.is-invalid { border-color: var(--bad) !important; background: #FFF7F7; }
 .badge.is-long { height: auto; min-height: 24px; padding: 4px 9px; white-space: normal; line-height: 1.4; text-align: left; border-radius: 10px; max-width: 100%; }
+
+/* ---------- 이용권 배지·모달 (미리보기 무료 + 실제 AI·파일 저장 잠금) ---------- */
+.license-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid #EED3E4;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  max-width: 100%;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.license-badge .lic-ico { flex: 0 0 auto; font-size: 13px; line-height: 1; }
+.license-badge .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.license-badge.locked:hover { border-color: var(--brand); background: #F2D6E8; }
+.license-badge.ok { background: var(--ok-soft); border-color: #BFDCCB; color: var(--ok); }
+.license-badge.ok:hover { border-color: var(--ok); }
+.license-badge:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.license-lead {
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+  margin: 0 0 12px;
+  word-break: keep-all;
+}
+.license-lead b { color: var(--brand-deep); }
+
+.license-status {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  margin-top: 10px;
+}
+.license-status.ok { background: var(--ok-soft); border-color: #BFDCCB; }
+.license-status-ico { font-size: 18px; line-height: 1.4; flex: 0 0 auto; }
+.license-status-body { min-width: 0; }
+.license-status-title { font-size: 13.5px; font-weight: 800; color: var(--ink); }
+.license-status.ok .license-status-title { color: #17563F; }
+.license-status-desc { font-size: 12.5px; color: var(--ink-2); line-height: 1.6; margin-top: 2px; word-break: keep-all; }
+.license-status.ok .license-status-desc { color: #1D5740; }
+
+.license-modal .field { margin-top: 12px; }
+.license-input {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+
+.license-buy {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border: 1px dashed var(--line-2);
+  border-radius: 12px;
+  background: #FFFDF8;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.license-buy-title { font-weight: 800; color: var(--brand-deep); margin-bottom: 2px; font-size: 13px; }
+.license-buy p { margin: 0; }
+.license-buy-links { margin-top: 5px !important; }
+.license-link { color: var(--brand); font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+.license-link:hover { color: var(--brand-deep); }
+
+.license-tip { margin: 11px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.6; word-break: keep-all; }
+.license-tip b { color: var(--ink-2); }
+.welcome-license-note { margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .topbar-actions { flex-wrap: wrap; }
+  .license-badge { order: -1; flex: 1 1 100%; justify-content: flex-start; height: 40px; padding: 0 12px; font-size: 12px; }
+  .topbar-actions .ai-status { flex: 1 1 0; }
+  .license-lead { font-size: 12.5px; }
+  .license-status-title { font-size: 13px; }
+  .license-status-desc { font-size: 12px; }
+  .license-buy { font-size: 12px; }
+}
+
+.license-modal #btnApplyLicense { min-width: 120px; }

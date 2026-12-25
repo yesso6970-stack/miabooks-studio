@@ -7,9 +7,9 @@
 <meta name="description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서">
 <meta name="theme-color" content="#FCFAF5">
 <link rel="canonical" href="https://yesso6970-stack.github.io/miabooks-studio/">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225g">
-<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225g">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225g">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=20261225h">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48x48.png?v=20261225h">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=20261225h">
 <!-- Open Graph / 링크 미리보기 (카카오톡·페이스북·X) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="미아북스">
@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="미아북스 AI 출판 스튜디오">
 <meta name="twitter:description" content="기획·초안·AI 교정·조판·표지·ISBN·EPUB 3·PDF 제작부터 종이책·전자책 규격 점검 및 부크크·유페이퍼·아마존 KDP 유통 준비까지 한 화면에서 — 미아북스">
 <meta name="twitter:image" content="https://yesso6970-stack.github.io/miabooks-studio/og-studio.png">
-<link rel="stylesheet" href="styles.css?v=20261225g">
+<link rel="stylesheet" href="styles.css?v=20261225h">
 </head>
 <body>
 
@@ -44,6 +44,10 @@
       </div>
     </div>
     <div class="topbar-actions">
+      <button type="button" class="license-badge locked" id="licenseBadgeBtn" aria-haspopup="dialog" aria-controls="licenseModal" aria-label="이용권 상태: 미리보기 모드. 눌러서 이용권 코드를 입력하거나 상태를 확인합니다." title="이용권 코드를 입력하려면 누르세요 (화면 구경·샘플은 무료)">
+        <span class="lic-ico" id="licenseBadgeIco" aria-hidden="true">🔒</span>
+        <span class="label" id="licenseBadgeLabel">미리보기 모드 (이용권 입력)</span>
+      </button>
       <button type="button" class="ai-status" id="aiStatusBtn" aria-label="AI 연결 설정 열기" title="눌러서 무료 AI 키를 연결해 보세요">
         <span class="dot" aria-hidden="true"></span>
         <span class="label" id="aiStatusLabel">무료 AI 키 연결 필요</span>
@@ -448,6 +452,7 @@
                 <option value="A5">A5 · 148×210 (시집·실용서)</option>
                 <option value="SHIN">신국판 · 152×225 (에세이·소설)</option>
                 <option value="B5">B5 · 182×257 (교재·워크북)</option>
+                <option value="A4">A4 · 210×297 (악보집·큰글씨·자료집)</option>
                 <option value="SQ">정방형 · 200×200 (그림동화)</option>
                 <option value="KDP">KDP 6×9 · 152.4×228.6 (아마존)</option>
               </select>
@@ -1287,6 +1292,7 @@
       </details>
 
       <p class="welcome-note">💡 언제든지 위쪽 <b>[사용 안내]</b> 버튼을 누르면 이 안내를 다시 볼 수 있어요.</p>
+      <p class="welcome-note welcome-license-note">🎟️ 화면 구경과 샘플 미리보기는 무료예요. 실제 AI 글쓰기와 책 파일(EPUB·표지) 저장은 위쪽 <b>[🔒 미리보기 모드]</b>에 이용권 코드를 한 번만 넣으면 계속 쓸 수 있어요.</p>
     </div>
 
     <div class="modal-foot welcome-foot">
@@ -1487,14 +1493,73 @@
   </div>
 </div>
 
+<!-- ====================================================== -->
+<!-- 이용권 코드 모달 (미리보기 무료 · 실제 AI·파일 저장 잠금) -->
+<!-- ====================================================== -->
+<div class="modal-backdrop license-backdrop" id="licenseModal" hidden>
+  <div class="modal license-modal" role="dialog" aria-modal="true" aria-labelledby="licenseTitle" aria-describedby="licenseLead" tabindex="-1">
+    <div class="modal-head">
+      <h2 id="licenseTitle">🔑 이용권 코드</h2>
+      <button type="button" class="icon-btn" id="btnCloseLicense" aria-label="닫기">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <p class="license-lead" id="licenseLead">화면 구경과 샘플 미리보기는 무료예요. 실제 AI 글쓰기와 책 파일(EPUB·표지) 저장은 이용권 코드를 한 번만 입력하면 계속 쓸 수 있어요.</p>
+
+      <div class="notice" id="licenseReason" hidden>
+        <span class="ico" aria-hidden="true">🔒</span>
+        <span id="licenseReasonText"></span>
+      </div>
+
+      <div class="notice bad" id="licenseExpiredNotice" hidden>
+        <span class="ico" aria-hidden="true">⏰</span>
+        <span>체험 기간(10일)이 끝났어요. 정식 이용권으로 이어서 쓰실 수 있어요!</span>
+      </div>
+
+      <div class="license-status" id="licenseStatus">
+        <span class="license-status-ico" id="licenseStatusIco" aria-hidden="true">🔒</span>
+        <div class="license-status-body">
+          <div class="license-status-title" id="licenseStatusTitle">지금은 미리보기 모드예요</div>
+          <div class="license-status-desc" id="licenseStatusDesc">아직 이용권 코드가 입력되지 않았어요. 받은 코드를 아래 칸에 넣고 [적용]을 눌러 주세요.</div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="lbl" for="licenseInput">이용권 코드</label>
+        <input type="text" id="licenseInput" class="license-input" placeholder="받은 코드를 그대로 붙여 넣으세요 (MIA-… 로 시작)" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="btnApplyLicense">적용</button>
+        <button type="button" class="btn danger" id="btnClearLicense" hidden>이용권 해제 (로그아웃)</button>
+      </div>
+
+      <div class="test-result hidden" id="licenseMsg" role="status" aria-live="polite"></div>
+
+      <div class="license-buy" id="licenseBuy">
+        <div class="license-buy-title">구매 안내</div>
+        <p>정식 이용권 구매 안내는 준비 중이에요. 미아북스 공식 홈페이지에 곧 안내할 예정이에요.</p>
+        <p class="license-buy-links"><a class="license-link" href="https://miabooks-kr.netlify.app" target="_blank" rel="noopener noreferrer">미아북스 공식 홈페이지 <span aria-hidden="true">↗</span></a></p>
+      </div>
+
+      <p class="license-tip">💡 이용권 코드는 이 브라우저에만 저장돼요. 공용 컴퓨터에서는 쓰고 나서 <b>[이용권 해제 (로그아웃)]</b>를 눌러 주세요.</p>
+    </div>
+
+    <div class="modal-foot">
+      <button type="button" class="btn block" id="btnCloseLicense2">닫기</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <noscript>
   <div style="padding:20px;text-align:center;">이 편집기는 자바스크립트가 필요해요. 브라우저 설정에서 자바스크립트를 켜 주세요.</div>
 </noscript>
 
-<script src="js/aiClient.js?v=20261225g"></script>
-<script src="js/epub.js?v=20261225g"></script>
-<script src="js/app.js?v=20261225g"></script>
+<script src="js/license.js?v=20261225h"></script>
+<script src="js/aiClient.js?v=20261225h"></script>
+<script src="js/epub.js?v=20261225h"></script>
+<script src="js/app.js?v=20261225h"></script>
 </body>
 </html>
