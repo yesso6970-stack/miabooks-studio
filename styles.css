@@ -447,6 +447,10 @@ select {
 }
 
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* 3번 조판·표지: 「이미지 넣을 곳」 두 버튼이 좁은 반쪽 칸에서 잘리지 않도록
+   슬라이더와 한 줄 전체 폭(1열)으로 쌓습니다. (1440·1280·1024·768·390px 공통) */
+.row2.cover-img-mode-row { grid-template-columns: 1fr; }
+.cover-img-mode-row .seg-btn { min-width: 0; }
 .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 
 @media (max-width: 620px) {

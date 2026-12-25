@@ -5,6 +5,16 @@
 **사용자 본인의 AI 키(BYOK)** 로 실제 교정·초안·빠른 다듬기를 돌립니다.
 서버도, API 비용도 0원입니다.
 
+## 2026-12-25 — AI 모델 현행 교체(400 방지) · 3번 탭 버튼 잘림 수정 · 정리
+
+| # | 기능 | 위치 |
+| --- | --- | --- |
+| 1 | **AI 모델 현행 교체** — Gemini `gemini-3.5-flash-lite`(기본·무료 등급) / `gemini-3.8-flash`(무료 등급), OpenAI `gpt-6-luna`(기본) / `gpt-6.1-terra`, Claude `claude-sonnet-5-6` / `claude-haiku-5-5`. 종료·폐기된 `gemini-2.5-flash`·`gemini-2.0-flash`, `gpt-4o-mini`·`gpt-4o`(2027-01-14 종료), `claude-sonnet-4-5`·`claude-3-5-haiku-latest` 제거. 예전 저장소에 남은 폐기 모델 ID는 열 때 자동으로 현행 기본 모델로 이동 | `js/aiClient.js` |
+| 2 | **400 INVALID_ARGUMENT 방지** — Gemini 3.x 이상에는 `temperature`·`thinkingConfig.thinkingBudget`을 보내지 않음(3.5 Flash-Lite 기본 thinking MINIMAL, 3.8 Flash MEDIUM). OpenAI GPT-6 계열은 `max_tokens` 대신 `max_completion_tokens`, `temperature` 대신 `reasoning_effort: low`. Claude 4.7+·5세대는 `anthropic-version: 2026-10-21`로 `temperature` 제거 + `output_config.effort: low` | `js/aiClient.js` |
+| 3 | **오류 안내 상세화** — `400 INVALID_ARGUMENT` 전용 안내 추가, AI가 보낸 원문(`detail`)을 모든 오류(종류를 모르는 `unknown` 포함)에 함께 표시. `MESSAGES.model` 예시 `gemini-3.8-flash`, `consoleUrl`을 `https://aistudio.google.com/api-keys`로 통일 | `js/aiClient.js` |
+| 4 | **「전체 펼침표지」 버튼 글자 잘림·겹침 해결** — `이미지 넣을 곳` 줄을 한 줄 전체 폭(1열)으로 쌓아 1440 · 1280 · 1024 · 768 · 390px 모두 잘림 0px | `index.html`, `styles.css` |
+| 5 | 환영 팝업 3단계 `4번 판권지·ISBN` → `4번 판권지·출간`(탭 이름과 통일), 샘플 목차·원고가 채워질 때 토스트로 `샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)` 안내, EPUB `dcterms:modified`를 현지 시각이 아닌 실제 UTC로 기록 | `index.html`, `js/app.js`, `js/epub.js` |
+
 ## 2026-12-23 — 미아북스 AI 출판 스튜디오 리브랜딩 + 6번 출간·유통
 
 | # | 기능 | 위치 |
@@ -81,7 +91,7 @@ miabooks_editor_web/
 
 1. 오른쪽 위 **[AI 연결 설정]** 을 누릅니다.
 2. 기본값인 **Google Gemini** 를 그대로 두고, 안내에 따라 무료 키를 발급합니다.
-   → https://aistudio.google.com/apikey
+   → https://aistudio.google.com/api-keys
 3. 키를 붙여 넣고 **[저장]** → **[연결 테스트]**.
 4. 초록색 `AI 연결됨 · Gemini` 로 바뀌면 끝입니다.
 
@@ -95,10 +105,18 @@ miabooks_editor_web/
 
 키가 없을 때는 **무료 AI 키 연결 필요** 상태로 동작합니다. 목차·원고·품질 리포트·판권지·표지 미리보기·EPUB/TXT/HTML 내보내기는 모두 쓸 수 있고, AI 버튼만 "키를 넣어 주세요" 안내를 냅니다.
 
-### 모델
-- Gemini: `gemini-2.5-flash` (기본), `gemini-2.0-flash`
-- OpenAI: `gpt-4o-mini` (기본), `gpt-4o`
-- Claude: `claude-sonnet-4-5`, `claude-3-5-haiku-latest`
+### 모델 (2026-12-25 기준 현행 — 공식 문서 확인)
+
+| 서비스 | 기본(추천) | 두 번째 | 공식 근거 |
+| --- | --- | --- | --- |
+| Google Gemini | `gemini-3.5-flash-lite` (무료 등급) | `gemini-3.8-flash` (무료 등급) | Gemini API 가격·모델 페이지(2026-12): 두 모델 모두 Free Tier `Free of charge` |
+| OpenAI | `gpt-6-luna` | `gpt-6.1-terra` | OpenAI 모델·가격·Deprecations 페이지(2026-12): `gpt-4o`·`gpt-4o-mini`는 2027-01-14 종료, 권장 대체 `gpt-6-luna` |
+| Anthropic Claude | `claude-sonnet-5-6` | `claude-haiku-5-5` | Claude Platform Models overview · release notes(2026-12-21 Sonnet 5.6, 2026-10-07 Haiku 5.5) |
+
+- Gemini 3.x 이상은 `temperature`와 `thinkingConfig.thinkingBudget`을 보내면 `400 INVALID_ARGUMENT`가 날 수 있어 보내지 않습니다. (3.5 Flash-Lite 기본 thinking 단계 MINIMAL, 3.8 Flash MEDIUM)
+- OpenAI GPT-6 계열은 `temperature`·`max_tokens`를 400으로 거절하므로 `reasoning_effort: low`와 `max_completion_tokens`를 씁니다.
+- Claude 4.7+·5세대는 `anthropic-version: 2026-10-21`에서 `temperature`가 400으로 거절되어 보내지 않으며, `output_config.effort: low`로 사고량을 낮춥니다.
+- 예전 버전에서 저장된 폐기 모델 ID는 앱을 열 때 자동으로 현행 기본 모델로 옮겨집니다.
 
 ## 3. 화면 구성
 
@@ -176,7 +194,7 @@ AIClient.setConfig({
 
 ```json
 // 요청
-{ "provider": "gemini", "model": "gemini-2.5-flash",
+{ "provider": "gemini", "model": "gemini-3.5-flash-lite",
   "system": "...", "prompt": "...", "json": true, "maxTokens": 4096 }
 
 // 응답 (둘 중 하나)

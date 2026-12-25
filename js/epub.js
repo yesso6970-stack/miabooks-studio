@@ -76,8 +76,9 @@
   }
 
   function isoStamp(d) {
+    // EPUB 3 dcterms:modified는 현지 시각이 아니라 실제 UTC(ISO 8601, 초 단위 Z)여야 합니다.
     var dt = d instanceof Date ? d : new Date();
-    return isoDate(dt) + 'T' + pad2(dt.getHours()) + ':' + pad2(dt.getMinutes()) + ':' + pad2(dt.getSeconds()) + 'Z';
+    return dt.toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
 
   /* ------------------------------------------------------------ CRC32 + ZIP(store) */

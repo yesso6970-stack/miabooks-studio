@@ -744,7 +744,9 @@
     updateCoverTitles();
     save();
     if (state.outline.length) {
-      toast((source === 'sample' ? '샘플 목차 ' : 'AI 목차 ') + state.outline.length + '장을 만들었어요');
+      toast(source === 'sample'
+        ? '샘플 목차 ' + state.outline.length + '장을 만들었어요 · 샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)'
+        : 'AI 목차 ' + state.outline.length + '장을 만들었어요');
     }
   }
 
@@ -795,6 +797,7 @@
         updateManuscriptViews();
       }
       setHint(byId('outlineHint'), '지금은 샘플 목차예요. 실제 AI가 만든 목차를 쓰려면 오른쪽 위 [AI 연결 설정]에서 무료 Gemini 키를 넣어 주세요.', 'err');
+      toast('샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)');
       return;
     }
 
@@ -4047,6 +4050,7 @@
         updateManuscriptViews();
         save();
       }
+      toast('샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)');
     });
     on(byId('btnAddChapter'), 'click', addChapter);
     on(byId('btnSendOutline'), 'click', sendOutlineToEditor);
@@ -4114,7 +4118,7 @@
       byId('f_manuscript').value = SAMPLE_MANUSCRIPT;
       updateManuscriptViews();
       save();
-      toast('샘플 원고를 불러왔어요');
+      toast('샘플 원고를 불러왔어요 · 샘플이 채워졌어요(AI 키 연결 시 맞춤 생성)');
     });
     on(byId('btnClearAll'), 'click', function () {
       if (!byId('f_manuscript').value.trim()) { toast('이미 비어 있어요'); return; }
